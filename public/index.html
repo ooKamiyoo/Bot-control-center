@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>天网</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <aside id="sidebar">
+        <div class="brand">天网<span id="clock"></span></div>
+        <ul id="robotList"></ul>
+        <div class="side-actions">
+          <button id="btnAddRobot">＋ 添加机器人</button>
+        </div>
+        <div class="side-foot">
+          <div>仅监控企微机器人</div>
+          <div>服务状态：<span id="apiStatus">连接中…</span></div>
+          <div class="side-links">
+            <button id="btnSetup" class="link-btn">环境配置</button>
+            ·
+            <button id="btnChangelog" class="link-btn">
+              更新日志 <span id="verText">v1.1.0</span>
+            </button>
+          </div>
+        </div>
+      </aside>
+      <main id="main">
+        <div id="empty" class="empty">请选择左侧机器人</div>
+        <section id="detail" class="hidden">
+          <header class="detail-head">
+            <div>
+              <h1 id="botName">-</h1>
+              <div class="sub"><span id="stateLabel">-</span></div>
+            </div>
+            <div class="actions">
+              <button id="btnStart" class="btn green">启动</button>
+              <button id="btnStop" class="btn red">停止</button>
+              <button id="btnRestart" class="btn">重启</button>
+            </div>
+          </header>
+          <div id="taskBanner" class="task-banner hidden"></div>
+          <div class="cards">
+            <div class="card">
+              <div class="k">模型</div>
+              <div class="v" id="cModel">-</div>
+            </div>
+            <div class="card">
+              <div class="k">PID</div>
+              <div class="v" id="cPid">-</div>
+            </div>
+            <div class="card">
+              <div class="k">累计消耗</div>
+              <div class="v" id="cCredits">-</div>
+            </div>
+            <div class="card">
+              <div class="k">累计调用</div>
+              <div class="v" id="cCalls">-</div>
+            </div>
+            <div class="card">
+              <div class="k">最近消息</div>
+              <div class="v small" id="cLastMsg">-</div>
+            </div>
+            <div class="card">
+              <div class="k">启动时间</div>
+              <div class="v small" id="cStart">-</div>
+            </div>
+          </div>
+          <div class="tabs">
+            <button class="tab active" data-tab="conv">对话记录</button>
+            <button class="tab" data-tab="log">日志</button>
+            <button class="tab" data-tab="cfg">配置</button>
+          </div>
+          <div id="tab-conv" class="tab-body"></div>
+          <div id="tab-log" class="tab-body hidden"></div>
+          <div id="tab-cfg" class="tab-body hidden"></div>
+        </section>
+      </main>
+    </div>
+    <div id="modalSetup" class="modal hidden">
+      <div class="modal-box setup-box">
+        <h3>环境配置向导</h3>
+        <p class="setup-hint">
+          天网需要本机的 Node（20.18.1+，推荐 22）与 Qoder
+          CLI（qoderclicn.js）。可留空由系统自动探测常见安装位置，也可手动填写路径。
+        </p>
+        <label
+          >Node 可执行文件（node.exe）<input
+            id="sNode"
+            placeholder="例如：C:\Program Files\nodejs\node.exe" /><span
+            id="sNodeStatus"
+            class="env-status"
+          ></span
+        ></label>
+        <label
+          >Qoder CLI 入口（qoderclicn.js）<input
+            id="sQoder"
+            placeholder="例如：%APPDATA%\npm\node_modules\@qodercn-ai\qoderclicn\bundle\qoderclicn.js" /><span
+            id="sQoderStatus"
+            class="env-status"
+          ></span
+        ></label>
+        <label
+          >机器人目录<input
+            id="sRobotsDir"
+            placeholder="机器人实例存放目录" /><span
+            id="sRobotsHint"
+            class="env-status"
+          ></span
+        ></label>
+        <div class="modal-actions">
+          <button id="sClose" class="btn">关闭</button>
+          <button id="sRedetect" class="btn">重新检测</button>
+          <button id="sSave" class="btn green">保存并继续</button>
+        </div>
+        <div id="sMsg" class="form-msg"></div>
+      </div>
+    </div>
+    <div id="modalAdd" class="modal hidden">
+      <div class="modal-box">
+        <h3>添加机器人</h3>
+        <label>名称 *<input id="fName" placeholder="例如：测试机器人" /></label>
+        <label
+          >目录 ID（可选，小写英文）<input id="fId" placeholder="留空自动生成"
+        /></label>
+        <label>Bot ID *<input id="fBotId" /></label>
+        <label>Secret *<input id="fSecret" type="password" /></label>
+        <label
+          >工作区<input id="fWorkdir" placeholder="例如：D:\projects\my-repo"
+        /></label>
+        <label
+          >附加目录（分号分隔）<input
+            id="fAddDirs"
+            placeholder="可选，例如：D:\projects\other-repo"
+        /></label>
+        <label
+          >模型<select id="fModel">
+            <option>Auto</option>
+            <option>Fast</option>
+            <option>Qwen4-Max</option>
+            <option>Qwen3.8-Max</option>
+            <option>Qwen3.8-Flash</option>
+            <option>MiniMax-M4</option>
+            <option>Step-5</option>
+            <option>DeepSeek-V4-Pro</option>
+            <option>DeepSeek-Flash</option>
+            <option>GLM-5.4</option>
+            <option>GLM-5.3</option>
+            <option>GLM-5.3-Flash</option>
+            <option>Kimi-K3.1-Pro</option>
+            <option>MiniMax-M3.1-Flash</option>
+            <option>MiMo-V2.6-Pro</option>
+          </select></label
+        >
+        <label
+          >PAT（留空沿用现有机器人）<input id="fPat" type="password"
+        /></label>
+        <div class="modal-actions">
+          <button id="mCancel" class="btn">取消</button>
+          <button id="mOk" class="btn green">创建</button>
+        </div>
+        <div id="mMsg" class="form-msg"></div>
+      </div>
+    </div>
+    <div id="modalChangelog" class="modal hidden">
+      <div class="modal-box changelog-box">
+        <h3 id="changelogTitle">更新日志</h3>
+        <pre id="changelogBody" class="changelog"></pre>
+        <div class="modal-actions">
+          <button id="clClose" class="btn">关闭</button>
+        </div>
+      </div>
+    </div>
+    <script src="/app.js"></script>
+  </body>
+</html>

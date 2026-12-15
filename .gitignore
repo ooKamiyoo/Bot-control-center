@@ -1,0 +1,7 @@
+node_modules/
+dist/
+build-resources/
+
+# 天网运行态与本地标记（打包/开发运行时生成）
+runtime-state.json
+electron/.login-inited

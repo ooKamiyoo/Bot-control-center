@@ -1,0 +1,513 @@
+// 天网 - 企微机器人本地控制终端服务端（无第三方依赖）
+// 用法：node server.js  → 浏览器打开 http://127.0.0.1:8765
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+
+const {
+  RUNTIME_FILE,
+  getRobotsDir,
+  getTemplateDir,
+  resolveNodeExe,
+  resolveQoderCli,
+  getEnvStatus,
+  updateSystemEnv,
+  readSystemConfig,
+  ensureDirs,
+} = require('./lib/paths');
+
+const PORT = Number(process.env.CC_PORT) || 8765;
+const HOST = '127.0.0.1';
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const CHANGELOG_FILE = path.join(__dirname, 'CHANGELOG.md');
+const robotsDir = () => getRobotsDir();
+const templateDir = () => getTemplateDir();
+
+const ts = () => new Date().toISOString();
+
+function isAlive(pid) {
+  if (!pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function readJson(p) {
+  try {
+    return JSON.parse(fs.readFileSync(p, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+function readBody(req) {
+  return new Promise((resolve) => {
+    let b = '';
+    req.on('data', (c) => {
+      b += c;
+      if (b.length > 1e6) req.destroy();
+    });
+    req.on('end', () => {
+      try {
+        resolve(b ? JSON.parse(b) : {});
+      } catch {
+        resolve({});
+      }
+    });
+  });
+}
+
+// ---------- 期望状态（守护用）：start/stop 更新，watchdog 参考 ----------
+function loadRuntime() {
+  return readJson(RUNTIME_FILE) || {};
+}
+function saveRuntime(rt) {
+  try {
+    fs.writeFileSync(RUNTIME_FILE, JSON.stringify(rt, null, 2));
+  } catch {}
+}
+function setDesired(id, desired) {
+  const rt = loadRuntime();
+  rt[id] = { desired, updatedAt: ts() };
+  saveRuntime(rt);
+}
+function getDesired(id) {
+  const rt = loadRuntime();
+  return (rt[id] && rt[id].desired) || 'stopped';
+}
+
+// ---------- 机器人 ----------
+function robotIds() {
+  const dir = robotsDir();
+  try {
+    return fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter(
+        (d) =>
+          d.isDirectory() &&
+          !d.name.startsWith('_') &&
+          fs.existsSync(path.join(dir, d.name, 'config.json'))
+      )
+      .map((d) => d.name);
+  } catch {
+    return [];
+  }
+}
+
+function describeRobot(id) {
+  const dir = path.join(robotsDir(), id);
+  const cfg = readJson(path.join(dir, 'config.json'));
+  if (!cfg) return null;
+  const st = readJson(path.join(dir, 'status.json')) || {};
+  const usage = readJson(path.join(dir, 'usage.json')) || {};
+  const alive = isAlive(st.pid);
+  const hbAge = st.heartbeat ? Date.now() - Date.parse(st.heartbeat) : null;
+  let state = 'offline';
+  if (alive) {
+    if (hbAge != null && hbAge > 90000) state = 'error';
+    else if (!st.authenticated) state = 'connecting';
+    else if (st.busy) state = 'working';
+    else state = 'online';
+  }
+  return {
+    id,
+    name: cfg.name || st.name || id,
+    model: cfg.qoderModel || st.model || 'Auto',
+    state,
+    alive,
+    desired: getDesired(id),
+    pid: alive ? st.pid : null,
+    authenticated: !!st.authenticated,
+    heartbeat: st.heartbeat || null,
+    startedAt: alive ? st.startedAt || null : null,
+    lastMessageAt: st.lastMessageAt || null,
+    lastReplyAt: st.lastReplyAt || null,
+    currentTask: alive ? st.currentTask || null : null,
+    totalCredits: Number(usage.totalCredits) || 0,
+    totalCalls: Number(usage.totalCalls) || 0,
+    workspace: cfg.qoderWorkdir || null,
+  };
+}
+
+function listRobots() {
+  return robotIds()
+    .map(describeRobot)
+    .filter(Boolean);
+}
+
+function startRobot(id) {
+  const dir = path.join(robotsDir(), id);
+  if (!fs.existsSync(path.join(dir, 'index.cjs'))) {
+    return { ok: false, error: '机器人目录缺少 index.cjs' };
+  }
+  const cur = describeRobot(id);
+  if (cur && cur.alive) return { ok: false, error: '机器人已在运行', pid: cur.pid };
+  const node = resolveNodeExe();
+  if (!node.ok) {
+    return {
+      ok: false,
+      error: '未找到可用的 Node（需要 20.18.1+，推荐 22）：' + (node.error || ''),
+    };
+  }
+  const entry = path.join(dir, 'index.cjs');
+  const out = fs.openSync(path.join(dir, 'bootstrap.log'), 'a');
+  const child = spawn(node.path, [entry], {
+    cwd: dir,
+    detached: true,
+    stdio: ['ignore', out, out],
+    windowsHide: true,
+  });
+  child.unref();
+  setDesired(id, 'running');
+  return { ok: true, pid: child.pid };
+}
+
+function waitDead(pid, timeoutMs) {
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    const iv = setInterval(() => {
+      if (!isAlive(pid)) {
+        clearInterval(iv);
+        resolve(true);
+      } else if (Date.now() - t0 > timeoutMs) {
+        clearInterval(iv);
+        resolve(false);
+      }
+    }, 100);
+  });
+}
+
+async function stopRobot(id) {
+  const dir = path.join(robotsDir(), id);
+  const st = readJson(path.join(dir, 'status.json')) || {};
+  const pid = st.pid;
+  setDesired(id, 'stopped');
+  if (!pid || !isAlive(pid)) return { ok: false, error: '机器人未在运行' };
+  try {
+    process.kill(pid);
+  } catch {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {}
+  }
+  const dead = await waitDead(pid, 4000);
+  if (!dead) {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {}
+  }
+  return { ok: true, pid };
+}
+
+async function restartRobot(id) {
+  const cur = describeRobot(id);
+  if (cur && cur.alive) await stopRobot(id);
+  await new Promise((r) => setTimeout(r, 500));
+  return startRobot(id);
+}
+
+// ---------- 创建机器人 / 配置读写 ----------
+function sanitizeId(v) {
+  return String(v || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+function splitList(v) {
+  if (v == null) return null;
+  const arr = Array.isArray(v) ? v : String(v).split(/[,;\n]/);
+  return arr.map((s) => String(s).trim()).filter(Boolean);
+}
+
+function createRobot(body) {
+  const name = String(body.name || '').trim();
+  const botId = String(body.botId || '').trim();
+  const secret = String(body.secret || '').trim();
+  if (!name || !botId || !secret) return { ok: false, error: 'name / botId / secret 必填' };
+  const tpl = templateDir();
+  if (!fs.existsSync(path.join(tpl, 'index.cjs'))) {
+    return { ok: false, error: '缺少机器人模板目录: ' + tpl };
+  }
+
+  const rdir = robotsDir();
+  let id = sanitizeId(body.id) || 'bot';
+  if (fs.existsSync(path.join(rdir, id))) {
+    if (body.id) return { ok: false, error: '目录已存在: ' + id };
+    let i = 2;
+    while (fs.existsSync(path.join(rdir, id + '-' + i))) i++;
+    id = id + '-' + i;
+  }
+  fs.mkdirSync(rdir, { recursive: true });
+  const dir = path.join(rdir, id);
+  fs.cpSync(tpl, dir, { recursive: true });
+
+  const existing =
+    robotIds()
+      .map((rid) => readJson(path.join(rdir, rid, 'config.json')))
+      .filter(Boolean)[0] || {};
+  const sys = readSystemConfig();
+
+  const config = {
+    name,
+    botId,
+    secret,
+    qoderPat: String(body.qoderPat || '').trim() || existing.qoderPat || '',
+    allowedUsers: splitList(body.allowedUsers) || existing.allowedUsers || [],
+    qoderWorkdir:
+      String(body.qoderWorkdir || '').trim() || existing.qoderWorkdir || sys.defaultWorkdir || '',
+    qoderAddDirs:
+      splitList(body.qoderAddDirs) ||
+      existing.qoderAddDirs ||
+      (Array.isArray(sys.defaultAddDirs) ? sys.defaultAddDirs : []),
+    qoderTools: existing.qoderTools || ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash'],
+    qoderPermissionMode: existing.qoderPermissionMode || 'bypass_permissions',
+    qoderTimeoutMs: 120000,
+    qoderIdleTimeoutMs: 60000,
+  };
+  const node = resolveNodeExe();
+  if (node.ok && node.path) config.nodeExe = node.path;
+  const qoderCli = resolveQoderCli();
+  if (qoderCli.ok && qoderCli.path) config.qoderCliPath = qoderCli.path;
+  const model = String(body.qoderModel || '').trim();
+  if (model && model !== 'Auto') config.qoderModel = model;
+
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config, null, 2));
+  return { ok: true, id };
+}
+
+function maskValue(v) {
+  if (!v) return '';
+  const s = String(v);
+  if (s.length <= 8) return '****';
+  return s.slice(0, 3) + '****' + s.slice(-3);
+}
+
+function getRobotConfig(id) {
+  const cfg = readJson(path.join(robotsDir(), id, 'config.json'));
+  if (!cfg) return { ok: false, error: 'config 不存在' };
+  return {
+    ok: true,
+    config: {
+      id,
+      name: cfg.name || id,
+      botId: cfg.botId || '',
+      secret: maskValue(cfg.secret),
+      qoderPat: maskValue(cfg.qoderPat),
+      qoderWorkdir: cfg.qoderWorkdir || '',
+      qoderAddDirs: cfg.qoderAddDirs || [],
+      qoderModel: cfg.qoderModel || 'Auto',
+      qoderTimeoutMs: cfg.qoderTimeoutMs || 120000,
+      qoderIdleTimeoutMs: cfg.qoderIdleTimeoutMs || 60000,
+      allowedUsers: cfg.allowedUsers || [],
+      qoderTools: cfg.qoderTools || [],
+      qoderPermissionMode: cfg.qoderPermissionMode || '',
+    },
+  };
+}
+
+function updateRobotConfig(id, body) {
+  const file = path.join(robotsDir(), id, 'config.json');
+  const cfg = readJson(file);
+  if (!cfg) return { ok: false, error: 'config 不存在' };
+  const str = (v) => String(v == null ? '' : v).trim();
+  if (body.name != null && str(body.name)) cfg.name = str(body.name);
+  if (body.qoderWorkdir != null && str(body.qoderWorkdir)) cfg.qoderWorkdir = str(body.qoderWorkdir);
+  const addDirs = splitList(body.qoderAddDirs);
+  if (addDirs) cfg.qoderAddDirs = addDirs;
+  const allowed = splitList(body.allowedUsers);
+  if (allowed) cfg.allowedUsers = allowed;
+  if (body.qoderTimeoutMs != null && Number(body.qoderTimeoutMs) > 0) {
+    cfg.qoderTimeoutMs = Number(body.qoderTimeoutMs);
+  }
+  if (body.qoderIdleTimeoutMs != null && Number(body.qoderIdleTimeoutMs) > 0) {
+    cfg.qoderIdleTimeoutMs = Number(body.qoderIdleTimeoutMs);
+  }
+  if (body.qoderModel != null) {
+    const m = str(body.qoderModel);
+    if (!m || m === 'Auto') delete cfg.qoderModel;
+    else cfg.qoderModel = m;
+  }
+  if (body.secret != null) {
+    const s = str(body.secret);
+    if (s && !s.includes('****')) cfg.secret = s;
+  }
+  if (body.qoderPat != null) {
+    const s = str(body.qoderPat);
+    if (s && !s.includes('****')) cfg.qoderPat = s;
+  }
+  fs.writeFileSync(file, JSON.stringify(cfg, null, 2));
+  return { ok: true, note: '已保存，重启机器人后生效' };
+}
+
+// ---------- 守护（watchdog） ----------
+const watchdogLog = [];
+function wlog(msg) {
+  const line = [ts(), '[watchdog]', msg].join(' ');
+  console.log(line);
+  watchdogLog.push(line);
+  if (watchdogLog.length > 200) watchdogLog.shift();
+}
+function runWatchdog() {
+  try {
+    const rt = loadRuntime();
+    for (const id of robotIds()) {
+      const desired = rt[id] && rt[id].desired;
+      if (desired !== 'running') continue;
+      const cur = describeRobot(id);
+      if (cur && cur.alive) continue;
+      wlog(`auto-start ${id} (desired=running, not alive)`);
+      startRobot(id);
+    }
+  } catch (e) {
+    wlog('error ' + ((e && e.message) || e));
+  }
+}
+setInterval(runWatchdog, 10000);
+setTimeout(runWatchdog, 800);
+
+// ---------- HTTP ----------
+function tailLines(file, n) {
+  try {
+    return fs
+      .readFileSync(file, 'utf8')
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .slice(-n);
+  } catch {
+    return [];
+  }
+}
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+};
+
+function sendJson(res, code, obj) {
+  res.writeHead(code, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  res.end(JSON.stringify(obj));
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const u = new URL(req.url, 'http://' + HOST);
+    const p = u.pathname;
+
+    if (p === '/api/system/env') {
+      if (req.method === 'GET') return sendJson(res, 200, { ok: true, ...getEnvStatus() });
+      if (req.method === 'PUT') {
+        const body = await readBody(req);
+        const status = updateSystemEnv(body);
+        ensureDirs();
+        return sendJson(res, 200, { ok: true, ...status });
+      }
+    }
+
+    if (p === '/api/robots') {
+      if (req.method === 'GET') {
+        return sendJson(res, 200, { ok: true, robots: listRobots(), now: ts() });
+      }
+      if (req.method === 'POST') {
+        const body = await readBody(req);
+        return sendJson(res, 200, createRobot(body));
+      }
+    }
+
+    if (p === '/api/changelog' && req.method === 'GET') {
+      const pkg = readJson(path.join(__dirname, 'package.json')) || {};
+      let markdown = '';
+      try {
+        markdown = fs.readFileSync(CHANGELOG_FILE, 'utf8');
+      } catch {}
+      return sendJson(res, 200, {
+        ok: true,
+        name: '天网',
+        version: pkg.version || '1.0.0',
+        markdown,
+      });
+    }
+
+    if (p === '/api/watchdog' && req.method === 'GET') {
+      return sendJson(res, 200, { ok: true, log: watchdogLog });
+    }
+
+    const m = p.match(/^\/api\/robots\/([^/]+)\/(start|stop|restart|conversations|log|config)$/);
+    if (m) {
+      const id = decodeURIComponent(m[1]);
+      const action = m[2];
+      if (!robotIds().includes(id)) return sendJson(res, 404, { ok: false, error: '未知机器人: ' + id });
+      if (action === 'start' && req.method === 'POST') return sendJson(res, 200, startRobot(id));
+      if (action === 'stop' && req.method === 'POST') return sendJson(res, 200, await stopRobot(id));
+      if (action === 'restart' && req.method === 'POST') return sendJson(res, 200, await restartRobot(id));
+      if (action === 'config') {
+        if (req.method === 'GET') return sendJson(res, 200, getRobotConfig(id));
+        if (req.method === 'PUT') {
+          const body = await readBody(req);
+          return sendJson(res, 200, updateRobotConfig(id, body));
+        }
+      }
+      if (action === 'conversations' && req.method === 'GET') {
+        const limit = Math.min(200, Number(u.searchParams.get('limit')) || 50);
+        const conversations = tailLines(path.join(robotsDir(), id, 'conversations.jsonl'), limit)
+          .map((l) => {
+            try {
+              return JSON.parse(l);
+            } catch {
+              return null;
+            }
+          })
+          .filter(Boolean);
+        return sendJson(res, 200, { ok: true, conversations });
+      }
+      if (action === 'log' && req.method === 'GET') {
+        const lines = Math.min(500, Number(u.searchParams.get('lines')) || 200);
+        return sendJson(res, 200, {
+          ok: true,
+          lines: tailLines(path.join(robotsDir(), id, 'bridge.log'), lines),
+        });
+      }
+      return sendJson(res, 400, { ok: false, error: 'bad request' });
+    }
+
+    if (p.startsWith('/api/')) return sendJson(res, 404, { ok: false, error: 'not found' });
+
+    // 静态资源
+    const fp = path.join(PUBLIC_DIR, p === '/' ? 'index.html' : p.replace(/^\/+/, ''));
+    if (!fp.startsWith(PUBLIC_DIR)) return sendJson(res, 403, { ok: false, error: 'forbidden' });
+    fs.readFile(fp, (err, data) => {
+      if (err) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('not found');
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': MIME[path.extname(fp)] || 'application/octet-stream' });
+      res.end(data);
+    });
+  } catch (e) {
+    sendJson(res, 500, { ok: false, error: (e && e.message) || String(e) });
+  }
+});
+
+server.on('error', (e) => {
+  if (e && e.code === 'EADDRINUSE') {
+    console.log(`[control-center] port ${PORT} already in use, reuse existing server`);
+  } else {
+    throw e;
+  }
+});
+
+try {
+  ensureDirs();
+} catch (e) {
+  console.error('[control-center] ensure dirs failed:', e);
+}
+
+server.listen(PORT, HOST, () => {
+  console.log(`[control-center] http://${HOST}:${PORT}  (robots dir: ${robotsDir()})`);
+});

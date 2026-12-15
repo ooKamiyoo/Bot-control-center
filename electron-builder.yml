@@ -1,0 +1,40 @@
+appId: com.anycubic.tianwang
+productName: 天网
+executableName: tianwang
+copyright: Copyright © 2026 Anycubic
+directories:
+  output: dist
+  buildResources: build
+files:
+  - electron/**/*
+  - "!electron/.login-inited"
+  - server.js
+  - lib/**/*
+  - public/**/*
+  - CHANGELOG.md
+  - package.json
+asar: true
+extraResources:
+  - from: build-resources/template
+    to: template
+    filter:
+      - "**/*"
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build/icon.ico
+  artifactName: "天网-Setup-${version}.${ext}"
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 天网
+  installerLanguages:
+    - zh_CN
+  language: "2052"
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false

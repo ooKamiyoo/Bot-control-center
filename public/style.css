@@ -1,0 +1,91 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; font-family: "Microsoft YaHei", "Segoe UI", sans-serif; background: #14171c; color: #d7dbe0; font-size: 14px; }
+#app { display: flex; height: 100vh; }
+
+/* 侧栏 */
+#sidebar { width: 280px; background: #1a1e25; border-right: 1px solid #2a3038; display: flex; flex-direction: column; }
+.brand { padding: 14px 16px; font-weight: 600; font-size: 15px; border-bottom: 1px solid #2a3038; display: flex; justify-content: space-between; align-items: center; }
+#clock { font-weight: 400; font-size: 12px; color: #8a93a0; }
+#robotList { list-style: none; margin: 0; padding: 8px; flex: 1; overflow-y: auto; }
+.robot-item { padding: 10px 12px; border-radius: 8px; cursor: pointer; margin-bottom: 4px; border: 1px solid transparent; }
+.robot-item:hover { background: #222832; }
+.robot-item.active { background: #23324a; border-color: #325182; }
+.ri-top { display: flex; align-items: center; gap: 8px; }
+.ri-name { font-weight: 600; }
+.ri-sub { display: flex; justify-content: space-between; margin-top: 4px; font-size: 12px; color: #8a93a0; }
+.robot-empty { color: #8a93a0; padding: 12px; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+.dot.green { background: #35c26b; }
+.dot.blue { background: #3d8bff; }
+.dot.gray { background: #6b7480; }
+.dot.yellow { background: #d9a52b; }
+.dot.red { background: #e05656; }
+.side-foot { padding: 10px 16px; border-top: 1px solid #2a3038; font-size: 12px; color: #8a93a0; line-height: 1.8; }
+
+/* 主区 */
+#main { flex: 1; padding: 22px 26px; overflow-y: auto; }
+.empty { margin-top: 30vh; text-align: center; color: #8a93a0; font-size: 16px; }
+.hidden { display: none !important; }
+.detail-head { display: flex; justify-content: space-between; align-items: flex-start; }
+.detail-head h1 { margin: 0 0 6px; font-size: 20px; }
+.sub { color: #9aa3af; }
+.actions { display: flex; gap: 8px; }
+.btn { background: #2a313c; color: #d7dbe0; border: 1px solid #3a4350; border-radius: 6px; padding: 8px 18px; cursor: pointer; font-size: 14px; }
+.btn:hover:not(:disabled) { background: #343d4b; }
+.btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.btn.green { background: #1e4d2f; border-color: #2c7045; }
+.btn.green:hover:not(:disabled) { background: #26603b; }
+.btn.red { background: #532424; border-color: #7a3131; }
+.btn.red:hover:not(:disabled) { background: #682d2d; }
+
+.task-banner { margin-top: 14px; padding: 10px 14px; background: #1d3350; border: 1px solid #2d517f; border-radius: 8px; color: #9fc4ff; }
+
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 18px; }
+.card { background: #1b2028; border: 1px solid #2a3038; border-radius: 10px; padding: 12px 14px; }
+.card .k { font-size: 12px; color: #8a93a0; margin-bottom: 6px; }
+.card .v { font-size: 17px; font-weight: 600; }
+.card .v.small { font-size: 13px; font-weight: 400; }
+
+.tabs { margin-top: 22px; display: flex; gap: 4px; border-bottom: 1px solid #2a3038; }
+.tab { background: none; border: none; color: #8a93a0; padding: 9px 18px; cursor: pointer; font-size: 14px; border-bottom: 2px solid transparent; }
+.tab.active { color: #6ea8ff; border-bottom-color: #6ea8ff; }
+.tab-body { padding: 14px 0; }
+.placeholder { color: #8a93a0; padding: 20px 0; }
+
+.conv { background: #1b2028; border: 1px solid #2a3038; border-radius: 8px; padding: 12px 14px; margin-bottom: 10px; }
+.conv-head { margin-bottom: 8px; }
+.conv-meta { font-size: 12px; color: #8a93a0; }
+.conv-q { color: #a9c7ff; margin-bottom: 6px; white-space: pre-wrap; word-break: break-word; }
+.conv-q::before { content: "问："; color: #6e7c92; }
+.conv-a { white-space: pre-wrap; word-break: break-word; line-height: 1.6; }
+.conv-a::before { content: "答："; color: #6e7c92; }
+.log { background: #101318; border: 1px solid #232a33; border-radius: 8px; padding: 12px; font-family: Consolas, monospace; font-size: 12px; line-height: 1.55; color: #9db3c8; white-space: pre-wrap; word-break: break-all; max-height: 60vh; overflow-y: auto; }
+
+/* 添加机器人 / 配置表单 */
+.side-actions { padding: 8px; border-top: 1px solid #2a3038; }
+#btnAddRobot { width: 100%; background: #23324a; color: #a9c7ff; border: 1px dashed #3a5a8a; border-radius: 8px; padding: 9px 0; cursor: pointer; font-size: 13px; }
+#btnAddRobot:hover { background: #2a3d5c; }
+.modal { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center; z-index: 99; }
+.modal-box { width: 460px; max-height: 88vh; overflow-y: auto; background: #1c2129; border: 1px solid #303844; border-radius: 12px; padding: 18px 20px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); }
+.modal-box h3 { margin: 0 0 12px; font-size: 16px; }
+.modal-box label, .cfg-grid label { display: block; font-size: 12px; color: #9aa3af; margin-bottom: 10px; }
+.modal-box input, .modal-box select, .cfg-grid input, .cfg-grid select { display: block; width: 100%; margin-top: 4px; background: #12161c; color: #d7dbe0; border: 1px solid #333c49; border-radius: 6px; padding: 7px 9px; font-size: 13px; }
+.modal-box input:disabled, .cfg-grid input:disabled { opacity: 0.6; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.form-msg { font-size: 12px; color: #9fc4ff; margin-top: 8px; min-height: 16px; }
+.cfg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 18px; max-width: 860px; }
+.cfg-actions { display: flex; align-items: center; gap: 12px; margin-top: 8px; max-width: 860px; }
+
+/* 更新日志 */
+.side-links { margin-top: 2px; }
+.link-btn { background: none; border: none; color: #6ea8ff; cursor: pointer; padding: 0; font-size: 12px; }
+.link-btn:hover { text-decoration: underline; }
+.changelog-box { width: 640px; }
+.changelog { background: #101318; border: 1px solid #232a33; border-radius: 8px; padding: 12px 14px; font-family: inherit; font-size: 13px; line-height: 1.65; color: #c9d2dc; white-space: pre-wrap; word-break: break-word; max-height: 60vh; overflow-y: auto; margin: 0; }
+
+/* 环境配置向导 */
+.setup-box { width: 580px; }
+.setup-hint { margin: 0 0 12px; font-size: 12px; line-height: 1.6; color: #9aa3af; }
+.env-status { display: block; margin-top: 4px; font-size: 12px; color: #8a93a0; }
+.env-status.ok { color: #35c26b; }
+.env-status.bad { color: #e05656; }
