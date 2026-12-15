@@ -1,2 +1,129 @@
-# control-center
-企微机器人本地控制终端
+# 天网 · 企微机器人本地控制终端
+
+天网（control-center）是一个面向 Windows 的本地控制台，用于集中管理本机上运行的企业微信智能机器人实例（WebSocket 长连接桥接进程）：统一监控状态、启停进程、查看对话记录与实时日志、在线编辑配置，并提供桌面端托盘常驻与 NSIS 安装包。
+
+## 功能特性
+
+- **多机器人管理**：自动发现机器人目录下的所有实例（含 `config.json` 且目录名不以 `_` 开头），汇总状态（在线空闲 / 工作中 / 已关闭 / 连接中 / 异常）
+- **一键启停**：启动 / 停止 / 重启独立进程，关闭控制台窗口不影响机器人继续运行
+- **守护与自动重启**：记录期望状态（desired），每 10 秒巡检，进程异常退出自动拉起；服务启动时按期望状态自动恢复
+- **状态面板**：模型、PID、累计消耗（credits）、累计调用、最近消息、启动时间；工作中横幅显示当前轮次与已耗时
+- **对话记录与实时日志**：查看 `conversations.jsonl` 问答记录（时间 / 轮次 / credits / 耗时 / 全文）与 `bridge.log` 实时 tail
+- **配置管理**：添加机器人向导（名称 / 目录 ID / BotID / Secret / 工作区 / 附加目录 / 模型 / PAT，自动复制模板并生成实例配置）；在线编辑配置，Secret / PAT 打码显示、留空不修改
+- **环境配置向导**：Node（20.18.1+，推荐 22）与 Qoder CLI（`qoderclicn.js`）路径可在界面配置，未配置时自动探测常见安装位置
+- **桌面端**：Electron 窗口 + 系统托盘（机器人快捷启停、开机自启开关），关闭窗口最小化到托盘
+- **安装包**：electron-builder 打包 NSIS 安装程序，内置机器人模板
+
+## 技术栈
+
+- **后端**：Node.js 原生 `http` 模块（无第三方运行时依赖），本地服务监听 `127.0.0.1:8765`
+- **前端**：原生 HTML / CSS / JavaScript（`public/`）
+- **桌面端**：Electron（内嵌启动本地服务，端口被占用时自动复用已有服务）
+- **打包**：electron-builder（NSIS，x64）
+
+## 目录结构
+
+```
+control-center/
+├── electron/                 # Electron 主进程（窗口、托盘、开机自启、内嵌服务）
+├── lib/paths.js              # 路径与环境解析（开发/打包双模式）
+├── public/                   # 前端页面（index.html / app.js / style.css）
+├── scripts/
+│   ├── prepare-template.js   # 打包前复制机器人模板到 build-resources/template
+│   └── make-icon.ps1         # 生成应用图标
+├── server.js                 # 本地 HTTP 服务与 API
+├── electron-builder.yml      # 打包配置
+├── start-app.cmd             # 启动桌面版（开发）
+├── start-console.cmd         # 启动控制台（浏览器访问）
+├── 天网.cmd                  # 启动桌面版快捷方式
+├── CHANGELOG.md              # 更新日志
+└── package.json
+```
+
+## 环境要求
+
+- Windows 10/11 x64
+- Node.js >= 20.18.1（推荐 22）
+- Qoder CN CLI：`npm install -g @qodercn-ai/qoderclicn`
+- 机器人实例目录（开发模式默认 `../robots`，安装版默认 `%APPDATA%\天网\robots`）：
+  - 每个实例为一个子目录，需包含 `config.json` 及桥接程序（`index.cjs` 等）
+  - `_template` 子目录为新建机器人时复制使用的模板，需预装 `@wecom/aibot-node-sdk`
+
+## 快速开始
+
+```bash
+npm install          # 安装 Electron / electron-builder 开发依赖
+
+# 方式一：桌面版（窗口 + 系统托盘）
+npm run electron     # 或双击 天网.cmd / start-app.cmd
+
+# 方式二：控制台模式（浏览器访问 http://127.0.0.1:8765）
+npm start            # 或双击 start-console.cmd
+```
+
+首次运行时若未检测到可用的 Node 或 Qoder CLI，会进入环境配置向导，校验通过后进入主界面；之后可随时从侧栏「环境配置」重新打开。
+
+## 环境变量
+
+| 变量 | 说明 |
+| --- | --- |
+| `CC_PORT` | 本地服务端口，默认 `8765` |
+| `TIANWANG_DATA_DIR` | 数据目录（打包模式下由 Electron 注入 `%APPDATA%\天网`） |
+| `TIANWANG_ROBOTS_DIR` | 覆盖机器人实例目录 |
+| `TIANWANG_TEMPLATE_DIR` | 覆盖机器人模板目录 |
+| `TIANWANG_NODE_EXE` | 指定 `node.exe` 路径 |
+| `TIANWANG_QODER_CLI` | 指定 `qoderclicn.js` 路径 |
+
+## 数据与配置
+
+系统级文件：
+
+| 文件 | 说明 |
+| --- | --- |
+| `config.json` | 系统配置（`robotsDir` / `nodeExe` / `qoderCliPath` / `templateDir`） |
+| `runtime-state.json` | 各机器人期望状态（desired），用于守护与自动拉起 |
+
+开发模式下位于项目根目录；打包模式下位于 `%APPDATA%\天网`。
+
+单个机器人实例目录（如 `robots/<id>/`）：
+
+| 文件 | 说明 |
+| --- | --- |
+| `config.json` | 机器人配置（BotID / Secret、工作区、模型、白名单、超时等；含凭证，切勿提交到仓库） |
+| `status.json` | 运行状态 |
+| `sessions.json` / `usage.json` | 会话与用量数据 |
+| `conversations.jsonl` | 对话记录（控制台按行读取展示） |
+| `bridge.log` | 桥接日志 |
+
+## HTTP API
+
+本地服务仅监听 `127.0.0.1`：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET / PUT | `/api/system/env` | 查询 / 更新环境配置（Node、Qoder CLI、机器人目录） |
+| GET | `/api/robots` | 机器人列表与状态 |
+| POST | `/api/robots` | 添加机器人（复制模板并生成实例配置） |
+| POST | `/api/robots/:id/start` | 启动机器人 |
+| POST | `/api/robots/:id/stop` | 停止机器人 |
+| POST | `/api/robots/:id/restart` | 重启机器人 |
+| GET / PUT | `/api/robots/:id/config` | 读取 / 更新机器人配置 |
+| GET | `/api/robots/:id/conversations?limit=50` | 对话记录（最大 200 条） |
+| GET | `/api/robots/:id/log?lines=200` | 实时日志（最大 500 行） |
+| GET | `/api/watchdog` | 守护日志 |
+| GET | `/api/changelog` | 版本号与更新日志 |
+
+## 打包安装包
+
+```bash
+npm run pack   # 生成免安装目录 dist/win-unpacked
+npm run dist   # 生成 NSIS 安装包 dist/天网-Setup-<version>.exe
+```
+
+打包前 `scripts/prepare-template.js` 会将 `../robots/_template` 复制到 `build-resources/template`（依赖目录改名 `deps` 以避开 electron-builder 对 `node_modules` 的过滤，运行时自动恢复为 `node_modules`）。因此构建机需保证模板目录存在且已安装 `@wecom/aibot-node-sdk`。
+
+安装包默认按用户安装（免管理员权限），支持自定义安装目录与桌面 / 开始菜单快捷方式；卸载时保留 `%APPDATA%\天网` 下的配置与运行数据。
+
+## 更新日志
+
+详见 [CHANGELOG.md](CHANGELOG.md)。
