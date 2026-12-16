@@ -313,6 +313,7 @@ function createRobot(body) {
     memoryEnabled: true,
     maxTurns: 5,
     memoryTTLMinutes: 0,
+    docOutputDir: '',
     allowWorkspaceDetail: true,
     allowWorkspaceWrite: true,
     restrictToWorkspace: false,
@@ -355,6 +356,7 @@ function getRobotConfig(id) {
       memoryEnabled: cfg.memoryEnabled !== false,
       maxTurns: normalizeMaxTurns(cfg.maxTurns),
       memoryTTLMinutes: normalizeMemoryTTLMinutes(cfg.memoryTTLMinutes),
+      docOutputDir: cfg.docOutputDir || '',
       allowWorkspaceDetail:
         cfg.allowWorkspaceDetail != null
           ? cfg.allowWorkspaceDetail !== false
@@ -391,6 +393,7 @@ function updateRobotConfig(id, body) {
   if (body.memoryTTLMinutes != null) {
     cfg.memoryTTLMinutes = normalizeMemoryTTLMinutes(body.memoryTTLMinutes);
   }
+  if (body.docOutputDir != null) cfg.docOutputDir = str(body.docOutputDir);
   if (body.allowWorkspaceDetail != null) {
     cfg.allowWorkspaceDetail = !!body.allowWorkspaceDetail;
     delete cfg.abstractWorkspaceContent;
