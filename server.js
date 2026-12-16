@@ -96,6 +96,10 @@ function robotIds() {
   }
 }
 
+function normalizeMaxTurns(v) {
+  return Math.min(50, Math.max(1, Math.floor(Number(v) || 5)));
+}
+
 function describeRobot(id) {
   const dir = path.join(robotsDir(), id);
   const cfg = readJson(path.join(dir, 'config.json'));
@@ -128,6 +132,8 @@ function describeRobot(id) {
     totalCredits: Number(usage.totalCredits) || 0,
     totalCalls: Number(usage.totalCalls) || 0,
     workspace: cfg.qoderWorkdir || null,
+    memoryEnabled: cfg.memoryEnabled !== false,
+    maxTurns: normalizeMaxTurns(cfg.maxTurns),
   };
 }
 
@@ -265,6 +271,8 @@ function createRobot(body) {
     qoderPermissionMode: existing.qoderPermissionMode || 'bypass_permissions',
     qoderTimeoutMs: 120000,
     qoderIdleTimeoutMs: 60000,
+    memoryEnabled: true,
+    maxTurns: 5,
   };
   const node = resolveNodeExe();
   if (node.ok && node.path) config.nodeExe = node.path;
@@ -300,6 +308,8 @@ function getRobotConfig(id) {
       qoderModel: cfg.qoderModel || 'Auto',
       qoderTimeoutMs: cfg.qoderTimeoutMs || 120000,
       qoderIdleTimeoutMs: cfg.qoderIdleTimeoutMs || 60000,
+      memoryEnabled: cfg.memoryEnabled !== false,
+      maxTurns: normalizeMaxTurns(cfg.maxTurns),
       allowedUsers: cfg.allowedUsers || [],
       qoderTools: cfg.qoderTools || [],
       qoderPermissionMode: cfg.qoderPermissionMode || '',
@@ -324,6 +334,8 @@ function updateRobotConfig(id, body) {
   if (body.qoderIdleTimeoutMs != null && Number(body.qoderIdleTimeoutMs) > 0) {
     cfg.qoderIdleTimeoutMs = Number(body.qoderIdleTimeoutMs);
   }
+  if (body.memoryEnabled != null) cfg.memoryEnabled = !!body.memoryEnabled;
+  if (body.maxTurns != null) cfg.maxTurns = normalizeMaxTurns(body.maxTurns);
   if (body.qoderModel != null) {
     const m = str(body.qoderModel);
     if (!m || m === 'Auto') delete cfg.qoderModel;

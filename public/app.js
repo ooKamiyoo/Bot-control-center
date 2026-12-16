@@ -126,7 +126,12 @@
     if (r.currentTask) {
       const t = r.currentTask;
       const elapsed = Math.max(0, Math.round((Date.now() - Date.parse(t.since)) / 1000));
-      tb.textContent = `执行中：${t.turn ? `第 ${t.turn}/${t.maxTurns || 5} 轮 · ` : ''}已 ${elapsed}s · 「${(t.prompt || '').slice(0, 60)}」`;
+      const turnText = t.turn
+        ? r.memoryEnabled === false
+          ? '单轮 · '
+          : `第 ${t.turn}/${t.maxTurns || r.maxTurns || 5} 轮 · `
+        : '';
+      tb.textContent = `执行中：${turnText}已 ${elapsed}s · 「${(t.prompt || '').slice(0, 60)}」`;
       tb.classList.remove('hidden');
     } else {
       tb.classList.add('hidden');
@@ -146,8 +151,12 @@
         $('tab-conv').innerHTML = list.length
           ? list
               .map((c) => {
+                const turnLabel =
+                  c.memory === false
+                    ? '单轮'
+                    : `第${c.turn == null ? '-' : c.turn}/${c.maxTurns || 5}轮`;
                 const meta = c.ok
-                  ? `${fmtTime(c.ts)} · 第${c.turn == null ? '-' : c.turn}/5轮 · ${c.credits != null ? Number(c.credits).toFixed(4) + ' credits · ' : ''}${((c.durationMs || 0) / 1000).toFixed(1)}s`
+                  ? `${fmtTime(c.ts)} · ${turnLabel} · ${c.credits != null ? Number(c.credits).toFixed(4) + ' credits · ' : ''}${((c.durationMs || 0) / 1000).toFixed(1)}s`
                   : `${fmtTime(c.ts)} · 失败 · ${((c.durationMs || 0) / 1000).toFixed(1)}s`;
                 return `<div class="conv">
                   <div class="conv-head"><span class="conv-meta">${esc(meta)}</span></div>
@@ -200,6 +209,8 @@
         <label>白名单 userid（逗号分隔）<input id="cfgAllowed" value="${esc((c.allowedUsers || []).join(','))}"></label>
         <label>总超时 ms<input id="cfgTimeout" type="number" value="${esc(c.qoderTimeoutMs)}"></label>
         <label>无进展超时 ms<input id="cfgIdle" type="number" value="${esc(c.qoderIdleTimeoutMs)}"></label>
+        <label>多轮记忆<input id="cfgMemoryEnabled" type="checkbox"${c.memoryEnabled ? ' checked' : ''}> 开启（达到轮次上限后自动压缩上文继续）</label>
+        <label>记忆轮次上限（1-50）<input id="cfgMaxTurns" type="number" min="1" max="50" value="${esc(c.maxTurns)}"></label>
       </div>
       <div class="cfg-actions">
         <button id="cfgSave" class="btn green">保存</button>
@@ -216,6 +227,8 @@
         allowedUsers: $('cfgAllowed').value,
         qoderTimeoutMs: Number($('cfgTimeout').value) || undefined,
         qoderIdleTimeoutMs: Number($('cfgIdle').value) || undefined,
+        memoryEnabled: $('cfgMemoryEnabled').checked,
+        maxTurns: Number($('cfgMaxTurns').value) || 5,
       };
       const r = await api(`/api/robots/${encodeURIComponent(selectedId)}/config`, {
         method: 'PUT',

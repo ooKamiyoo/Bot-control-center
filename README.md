@@ -10,6 +10,7 @@
 - **状态面板**：模型、PID、累计消耗（credits）、累计调用、最近消息、启动时间；工作中横幅显示当前轮次与已耗时
 - **对话记录与实时日志**：查看 `conversations.jsonl` 问答记录（时间 / 轮次 / credits / 耗时 / 全文）与 `bridge.log` 实时 tail
 - **配置管理**：添加机器人向导（名称 / 目录 ID / BotID / Secret / 工作区 / 附加目录 / 模型 / PAT，自动复制模板并生成实例配置）；在线编辑配置，Secret / PAT 打码显示、留空不修改
+- **多轮记忆与自动压缩**：机器人默认开启多轮上下文（默认 5 轮），达到轮次上限后下一次提问先自动将上文压缩为摘要再继续对话，避免直接丢失上下文；可在配置页关闭（单轮模式）或调整轮次上限（1-50），保存后重启机器人生效（对应 `config.json` 的 `memoryEnabled` / `maxTurns`）
 - **环境配置向导**：Node（20.18.1+，推荐 22）与 Qoder CLI（`qoderclicn.js`）路径可在界面配置，未配置时自动探测常见安装位置
 - **桌面端**：Electron 窗口 + 系统托盘（机器人快捷启停、开机自启开关），关闭窗口最小化到托盘
 - **安装包**：electron-builder 打包 NSIS 安装程序，内置机器人模板
@@ -65,53 +66,53 @@ npm start            # 或双击 start-console.cmd
 
 ## 环境变量
 
-| 变量 | 说明 |
-| --- | --- |
-| `CC_PORT` | 本地服务端口，默认 `8765` |
-| `TIANWANG_DATA_DIR` | 数据目录（打包模式下由 Electron 注入 `%APPDATA%\天网`） |
-| `TIANWANG_ROBOTS_DIR` | 覆盖机器人实例目录 |
-| `TIANWANG_TEMPLATE_DIR` | 覆盖机器人模板目录 |
-| `TIANWANG_NODE_EXE` | 指定 `node.exe` 路径 |
-| `TIANWANG_QODER_CLI` | 指定 `qoderclicn.js` 路径 |
+| 变量                    | 说明                                                    |
+| ----------------------- | ------------------------------------------------------- |
+| `CC_PORT`               | 本地服务端口，默认 `8765`                               |
+| `TIANWANG_DATA_DIR`     | 数据目录（打包模式下由 Electron 注入 `%APPDATA%\天网`） |
+| `TIANWANG_ROBOTS_DIR`   | 覆盖机器人实例目录                                      |
+| `TIANWANG_TEMPLATE_DIR` | 覆盖机器人模板目录                                      |
+| `TIANWANG_NODE_EXE`     | 指定 `node.exe` 路径                                    |
+| `TIANWANG_QODER_CLI`    | 指定 `qoderclicn.js` 路径                               |
 
 ## 数据与配置
 
 系统级文件：
 
-| 文件 | 说明 |
-| --- | --- |
-| `config.json` | 系统配置（`robotsDir` / `nodeExe` / `qoderCliPath` / `templateDir`） |
-| `runtime-state.json` | 各机器人期望状态（desired），用于守护与自动拉起 |
+| 文件                 | 说明                                                                 |
+| -------------------- | -------------------------------------------------------------------- |
+| `config.json`        | 系统配置（`robotsDir` / `nodeExe` / `qoderCliPath` / `templateDir`） |
+| `runtime-state.json` | 各机器人期望状态（desired），用于守护与自动拉起                      |
 
 开发模式下位于项目根目录；打包模式下位于 `%APPDATA%\天网`。
 
 单个机器人实例目录（如 `robots/<id>/`）：
 
-| 文件 | 说明 |
-| --- | --- |
-| `config.json` | 机器人配置（BotID / Secret、工作区、模型、白名单、超时等；含凭证，切勿提交到仓库） |
-| `status.json` | 运行状态 |
-| `sessions.json` / `usage.json` | 会话与用量数据 |
-| `conversations.jsonl` | 对话记录（控制台按行读取展示） |
-| `bridge.log` | 桥接日志 |
+| 文件                           | 说明                                                                                                                                    |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `config.json`                  | 机器人配置（BotID / Secret、工作区、模型、白名单、超时、多轮记忆开关 `memoryEnabled` 与轮次上限 `maxTurns` 等；含凭证，切勿提交到仓库） |
+| `status.json`                  | 运行状态                                                                                                                                |
+| `sessions.json` / `usage.json` | 会话与用量数据                                                                                                                          |
+| `conversations.jsonl`          | 对话记录（控制台按行读取展示）                                                                                                          |
+| `bridge.log`                   | 桥接日志                                                                                                                                |
 
 ## HTTP API
 
 本地服务仅监听 `127.0.0.1`：
 
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| GET / PUT | `/api/system/env` | 查询 / 更新环境配置（Node、Qoder CLI、机器人目录） |
-| GET | `/api/robots` | 机器人列表与状态 |
-| POST | `/api/robots` | 添加机器人（复制模板并生成实例配置） |
-| POST | `/api/robots/:id/start` | 启动机器人 |
-| POST | `/api/robots/:id/stop` | 停止机器人 |
-| POST | `/api/robots/:id/restart` | 重启机器人 |
-| GET / PUT | `/api/robots/:id/config` | 读取 / 更新机器人配置 |
-| GET | `/api/robots/:id/conversations?limit=50` | 对话记录（最大 200 条） |
-| GET | `/api/robots/:id/log?lines=200` | 实时日志（最大 500 行） |
-| GET | `/api/watchdog` | 守护日志 |
-| GET | `/api/changelog` | 版本号与更新日志 |
+| 方法      | 路径                                     | 说明                                               |
+| --------- | ---------------------------------------- | -------------------------------------------------- |
+| GET / PUT | `/api/system/env`                        | 查询 / 更新环境配置（Node、Qoder CLI、机器人目录） |
+| GET       | `/api/robots`                            | 机器人列表与状态                                   |
+| POST      | `/api/robots`                            | 添加机器人（复制模板并生成实例配置）               |
+| POST      | `/api/robots/:id/start`                  | 启动机器人                                         |
+| POST      | `/api/robots/:id/stop`                   | 停止机器人                                         |
+| POST      | `/api/robots/:id/restart`                | 重启机器人                                         |
+| GET / PUT | `/api/robots/:id/config`                 | 读取 / 更新机器人配置                              |
+| GET       | `/api/robots/:id/conversations?limit=50` | 对话记录（最大 200 条）                            |
+| GET       | `/api/robots/:id/log?lines=200`          | 实时日志（最大 500 行）                            |
+| GET       | `/api/watchdog`                          | 守护日志                                           |
+| GET       | `/api/changelog`                         | 版本号与更新日志                                   |
 
 ## 打包安装包
 

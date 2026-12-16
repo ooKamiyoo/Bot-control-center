@@ -74,6 +74,7 @@ html, body { margin: 0; height: 100%; font-family: "Microsoft YaHei", "Segoe UI"
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 .form-msg { font-size: 12px; color: #9fc4ff; margin-top: 8px; min-height: 16px; }
 .cfg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 18px; max-width: 860px; }
+.cfg-grid input[type="checkbox"] { display: inline-block; width: auto; margin-right: 6px; vertical-align: middle; }
 .cfg-actions { display: flex; align-items: center; gap: 12px; margin-top: 8px; max-width: 860px; }
 
 /* 更新日志 */
