@@ -30,11 +30,43 @@ function whereFirst(exe) {
     return null;
   }
 }
+// NVM 目录：优先环境变量 NVM_HOME（nvm-windows），其次 NVM_SYMLINK 同级 nvm、%APPDATA%\nvm
+function getNvmHome() {
+  const candidates = [
+    process.env.NVM_HOME,
+    process.env.NVM_SYMLINK
+      ? path.join(path.dirname(path.resolve(process.env.NVM_SYMLINK)), 'nvm')
+      : '',
+    process.env.APPDATA ? path.join(process.env.APPDATA, 'nvm') : '',
+  ];
+  return candidates.find((dir) => dir && fs.existsSync(dir)) || '';
+}
+
+// 扫描 NVM 已安装版本目录下的 node.exe，按版本号从高到低返回（避免硬编码具体版本路径）
+function listNvmNodeExes() {
+  const home = getNvmHome();
+  if (!home) return [];
+  try {
+    return fs
+      .readdirSync(home, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && /^v?\d+\.\d+\.\d+$/.test(d.name))
+      .map((d) => ({
+        parts: d.name.replace(/^v/, '').split('.').map(Number),
+        exe: path.join(home, d.name, 'node.exe'),
+      }))
+      .filter((x) => fs.existsSync(x.exe))
+      .sort((a, b) => b.parts[0] - a.parts[0] || b.parts[1] - a.parts[1] || b.parts[2] - a.parts[2])
+      .map((x) => x.exe);
+  } catch {
+    return [];
+  }
+}
 function resolveNodeExe() {
   const configured = firstExisting([cfg.nodeExe, process.env.TIANWANG_NODE_EXE]);
   if (configured) return configured;
   const candidates = [];
   if (!process.versions.electron) candidates.push(process.execPath);
+  candidates.push(...listNvmNodeExes());
   const pf = process.env.ProgramFiles || 'C:\\Program Files';
   candidates.push(path.join(pf, 'nodejs', 'node.exe'));
   const fromPath = whereFirst('node');
@@ -56,6 +88,20 @@ function resolveQoderCli() {
       candidates.push(path.join(root, '@qodercn-ai', 'qoderclicn', 'bundle', 'qoderclicn.js'));
     }
   } catch {}
+  const nvmHome = getNvmHome();
+  if (nvmHome) {
+    candidates.push(
+      path.join(
+        nvmHome,
+        'node_global',
+        'node_modules',
+        '@qodercn-ai',
+        'qoderclicn',
+        'bundle',
+        'qoderclicn.js'
+      )
+    );
+  }
   const shim = whereFirst('qoderclicn');
   if (shim) {
     candidates.push(
