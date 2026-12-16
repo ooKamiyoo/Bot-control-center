@@ -99,6 +99,11 @@ function robotIds() {
 function normalizeMaxTurns(v) {
   return Math.min(50, Math.max(1, Math.floor(Number(v) || 5)));
 }
+function normalizeMemoryTTLMinutes(v) {
+  const n = Math.floor(Number(v));
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(43200, n);
+}
 
 function describeRobot(id) {
   const dir = path.join(robotsDir(), id);
@@ -273,6 +278,7 @@ function createRobot(body) {
     qoderIdleTimeoutMs: 60000,
     memoryEnabled: true,
     maxTurns: 5,
+    memoryTTLMinutes: 0,
     allowWorkspaceDetail: true,
     allowWorkspaceWrite: true,
     restrictToWorkspace: false,
@@ -314,6 +320,7 @@ function getRobotConfig(id) {
       qoderIdleTimeoutMs: cfg.qoderIdleTimeoutMs || 60000,
       memoryEnabled: cfg.memoryEnabled !== false,
       maxTurns: normalizeMaxTurns(cfg.maxTurns),
+      memoryTTLMinutes: normalizeMemoryTTLMinutes(cfg.memoryTTLMinutes),
       allowWorkspaceDetail:
         cfg.allowWorkspaceDetail != null
           ? cfg.allowWorkspaceDetail !== false
@@ -347,6 +354,9 @@ function updateRobotConfig(id, body) {
   }
   if (body.memoryEnabled != null) cfg.memoryEnabled = !!body.memoryEnabled;
   if (body.maxTurns != null) cfg.maxTurns = normalizeMaxTurns(body.maxTurns);
+  if (body.memoryTTLMinutes != null) {
+    cfg.memoryTTLMinutes = normalizeMemoryTTLMinutes(body.memoryTTLMinutes);
+  }
   if (body.allowWorkspaceDetail != null) {
     cfg.allowWorkspaceDetail = !!body.allowWorkspaceDetail;
     delete cfg.abstractWorkspaceContent;
