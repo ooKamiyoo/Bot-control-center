@@ -55,6 +55,9 @@ html, body { margin: 0; height: 100%; font-family: "Microsoft YaHei", "Segoe UI"
 .conv { background: #1b2028; border: 1px solid #2a3038; border-radius: 8px; padding: 12px 14px; margin-bottom: 10px; }
 .conv-head { margin-bottom: 8px; }
 .conv-meta { font-size: 12px; color: #8a93a0; }
+.conv-quote { margin-bottom: 6px; padding: 6px 10px; background: #161a20; border-left: 3px solid #3a5a8a; border-radius: 4px; font-size: 12px; line-height: 1.5; color: #8a93a0; white-space: pre-wrap; word-break: break-word; }
+.conv-quote-tag { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 4px; background: #23324a; color: #a9c7ff; font-size: 11px; }
+.conv-quote-note { margin-left: 6px; color: #b08a4a; font-size: 11px; }
 .conv-q { color: #a9c7ff; margin-bottom: 6px; white-space: pre-wrap; word-break: break-word; }
 .conv-q::before { content: "问："; color: #6e7c92; }
 .conv-a { white-space: pre-wrap; word-break: break-word; line-height: 1.6; }

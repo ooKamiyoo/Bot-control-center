@@ -46,6 +46,15 @@
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
+  const QUOTE_TYPE_LABELS = { text: '文本', voice: '语音', image: '图片', file: '文件', mixed: '图文混排' };
+  function quoteBlock(q) {
+    if (!q || typeof q !== 'object') return '';
+    const text = String(q.text || '').replace(/\s+/g, ' ').trim();
+    if (!text && !q.msgtype) return '';
+    const label = QUOTE_TYPE_LABELS[q.msgtype] || q.msgtype || '消息';
+    const preview = text.length > 160 ? text.slice(0, 160) + '…' : text;
+    return `<div class="conv-quote"><span class="conv-quote-tag">引用 · ${esc(label)}</span>${esc(preview || '（无文本内容）')}${q.truncated ? '<span class="conv-quote-note">已截断</span>' : ''}</div>`;
+  }
   function resetTabsCache() {
     lastConvKey = '';
     lastLogText = '';
@@ -160,6 +169,7 @@
                   : `${fmtTime(c.ts)} · 失败 · ${((c.durationMs || 0) / 1000).toFixed(1)}s`;
                 return `<div class="conv">
                   <div class="conv-head"><span class="conv-meta">${esc(meta)}</span></div>
+                  ${quoteBlock(c.quote)}
                   <div class="conv-q">${esc(c.question || '')}</div>
                   <div class="conv-a">${esc(c.ok ? c.answer || '' : c.error || '')}</div>
                 </div>`;
