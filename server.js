@@ -16,6 +16,7 @@ const {
   readSystemConfig,
   writeSystemConfig,
   ensureDirs,
+  fixTemplateDeps,
 } = require('./lib/paths');
 
 const PORT = Number(process.env.CC_PORT) || 8765;
@@ -253,6 +254,36 @@ async function restartRobot(id) {
   return startRobot(id);
 }
 
+async function deleteRobot(id) {
+  const dir = path.join(robotsDir(), id);
+  const cur = describeRobot(id);
+  if (!cur) return { ok: false, error: '机器人不存在: ' + id };
+  if (cur.alive) {
+    await stopRobot(id);
+    await new Promise((r) => setTimeout(r, 300));
+    const after = describeRobot(id);
+    if (after && after.alive) return { ok: false, error: '机器人仍在运行，请稍后重试' };
+  }
+  // 清理运行时期望状态与机器人列表排序残留
+  try {
+    const rt = loadRuntime();
+    if (rt[id]) {
+      delete rt[id];
+      saveRuntime(rt);
+    }
+  } catch {}
+  try {
+    saveRobotOrder(getRobotOrder().filter((x) => x !== id));
+  } catch {}
+  try {
+    fs.rmSync(dir, { recursive: true, force: true });
+  } catch (e) {
+    return { ok: false, error: '删除失败：' + ((e && e.message) || String(e)) };
+  }
+  if (fs.existsSync(dir)) return { ok: false, error: '删除未完成，实例目录可能仍被占用' };
+  return { ok: true, id };
+}
+
 // ---------- 创建机器人 / 配置读写 ----------
 function sanitizeId(v) {
   return String(v || '')
@@ -287,6 +318,7 @@ function createRobot(body) {
   fs.mkdirSync(rdir, { recursive: true });
   const dir = path.join(rdir, id);
   fs.cpSync(tpl, dir, { recursive: true });
+  fixTemplateDeps(dir);
 
   const existing =
     robotIds()
@@ -527,7 +559,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, log: watchdogLog });
     }
 
-    const m = p.match(/^\/api\/robots\/([^/]+)\/(start|stop|restart|conversations|log|config)$/);
+    const m = p.match(/^\/api\/robots\/([^/]+)\/(start|stop|restart|delete|conversations|log|config)$/);
     if (m) {
       const id = decodeURIComponent(m[1]);
       const action = m[2];
@@ -535,6 +567,7 @@ const server = http.createServer(async (req, res) => {
       if (action === 'start' && req.method === 'POST') return sendJson(res, 200, startRobot(id));
       if (action === 'stop' && req.method === 'POST') return sendJson(res, 200, await stopRobot(id));
       if (action === 'restart' && req.method === 'POST') return sendJson(res, 200, await restartRobot(id));
+      if (action === 'delete' && req.method === 'POST') return sendJson(res, 200, await deleteRobot(id));
       if (action === 'config') {
         if (req.method === 'GET') return sendJson(res, 200, getRobotConfig(id));
         if (req.method === 'PUT') {

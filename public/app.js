@@ -228,6 +228,7 @@
     $('btnStart').disabled = r.alive || acting;
     $('btnStop').disabled = !r.alive || acting;
     $('btnRestart').disabled = !r.alive || acting;
+    $('btnDelete').disabled = acting;
 
     const tb = $('taskBanner');
     if (r.currentTask) {
@@ -408,6 +409,36 @@
   $('btnStart').onclick = () => act('start');
   $('btnStop').onclick = () => act('stop');
   $('btnRestart').onclick = () => act('restart');
+  $('btnDelete').onclick = async () => {
+    if (!selectedId || acting) return;
+    const cur = robots.find((x) => x.id === selectedId);
+    const name = cur ? cur.name : selectedId;
+    if (
+      !window.confirm(
+        `确定删除机器人「${name}」？\n\n将先停止运行（若在运行），并删除该机器人的全部配置、对话记录与会话数据，删除后不可恢复。`
+      )
+    ) {
+      return;
+    }
+    acting = true;
+    renderDetail();
+    try {
+      const res = await api(`/api/robots/${encodeURIComponent(selectedId)}/delete`, {
+        method: 'POST',
+      });
+      if (res && res.ok) {
+        selectedId = null;
+        resetTabsCache();
+      } else {
+        window.alert('删除失败：' + ((res && res.error) || '未知错误'));
+      }
+    } catch (e) {
+      window.alert('删除失败：' + ((e && e.message) || '网络错误'));
+    }
+    acting = false;
+    await refresh();
+    reloadActiveTab();
+  };
 
   // 添加机器人模态框
   $('btnAddRobot').onclick = () => {

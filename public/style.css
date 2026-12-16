@@ -51,6 +51,8 @@ html, body { margin: 0; height: 100%; font-family: "Microsoft YaHei", "Segoe UI"
 .btn.green:hover:not(:disabled) { background: #26603b; }
 .btn.red { background: #532424; border-color: #7a3131; }
 .btn.red:hover:not(:disabled) { background: #682d2d; }
+.btn.danger { background: #2c1a1a; border-color: #6b2f2f; color: #ff9b9b; }
+.btn.danger:hover:not(:disabled) { background: #3d2222; }
 
 .task-banner { margin-top: 14px; padding: 10px 14px; background: #1d3350; border: 1px solid #2d517f; border-radius: 8px; color: #9fc4ff; }
 
