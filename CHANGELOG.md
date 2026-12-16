@@ -1,5 +1,18 @@
 # 天网 · 更新日志
 
+## 1.7.0 — 2026-12-16
+
+仓库自包含机器人模板：模板源迁入仓库 `robot-template/`，clone 后可直接安装/打包/新建机器人。
+
+### 仓库与打包
+
+- 新增 `robot-template/`（`index.cjs`、`qoder.cjs`、`package.json`）：将原本仅存于本地 `robots/_template` 的机器人模板源纳入仓库，不再依赖仓库外目录
+- `scripts/prepare-template.js`：模板源优先使用仓库内 `robot-template/`，不存在时回退 `../robots/_template`；模板依赖（`@wecom/aibot-node-sdk`）缺失时自动执行 `npm install`
+- `lib/paths.js`：`getTemplateDir()` 增加 `robot-template/` 兜底（开发模式 `robots/_template` 不存在时开箱使用）；清理开发机硬编码路径候选（保留环境变量 / PATH / `npm root -g` 自动探测）
+- 模板清理：移除 `qoder.cjs` 的硬编码候选路径与 `index.cjs` 里的业务项目名注释，安装包 `resources/template` 不再携带开发机痕迹
+- 目录整理：`docs/`（开发报告与验证截图）收拢至仓库目录并加入 `.gitignore`（仅本地资料，不入库）；仓库外目录仅保留本地运行数据 `robots/`（实例配置、日志、会话数据）
+- README 更新：目录结构、快速开始（模板依赖安装）与打包说明
+
 ## 1.6.0 — 2026-12-16
 
 文档自动落盘：机器人产出的需求文档、测试用例等正式文档自动保存到指定目录（`docOutputDir`），无需开放工作区写权限。

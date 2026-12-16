@@ -30,9 +30,11 @@
 
 ```
 control-center/
+├── docs/                     # 本地开发报告与验证截图（.gitignore 忽略，不参与运行与打包）
 ├── electron/                 # Electron 主进程（窗口、托盘、开机自启、内嵌服务）
 ├── lib/paths.js              # 路径与环境解析（开发/打包双模式）
 ├── public/                   # 前端页面（index.html / app.js / style.css）
+├── robot-template/           # 机器人模板源（index.cjs / qoder.cjs / package.json），打包与新建实例使用
 ├── scripts/
 │   ├── prepare-template.js   # 打包前复制机器人模板到 build-resources/template
 │   └── make-icon.ps1         # 生成应用图标
@@ -52,12 +54,13 @@ control-center/
 - Qoder CN CLI：`npm install -g @qodercn-ai/qoderclicn`
 - 机器人实例目录（开发模式默认 `../robots`，安装版默认 `%APPDATA%\天网\robots`）：
   - 每个实例为一个子目录，需包含 `config.json` 及桥接程序（`index.cjs` 等）
-  - `_template` 子目录为新建机器人时复制使用的模板，需预装 `@wecom/aibot-node-sdk`
+  - `_template` 子目录为新建机器人时复制使用的模板，需预装 `@wecom/aibot-node-sdk`（开发模式缺失时回退使用仓库内 `robot-template/`）
 
 ## 快速开始
 
 ```bash
 npm install          # 安装 Electron / electron-builder 开发依赖
+npm --prefix robot-template install   # 安装机器人模板依赖（@wecom/aibot-node-sdk）
 
 # 方式一：桌面版（窗口 + 系统托盘）
 npm run electron     # 或双击 天网.cmd / start-app.cmd
@@ -127,7 +130,7 @@ npm run pack   # 生成免安装目录 dist/win-unpacked
 npm run dist   # 生成 NSIS 安装包 dist/天网-Setup-<version>.exe
 ```
 
-打包前 `scripts/prepare-template.js` 会将 `../robots/_template` 复制到 `build-resources/template`（依赖目录改名 `deps` 以避开 electron-builder 对 `node_modules` 的过滤，运行时自动恢复为 `node_modules`）。因此构建机需保证模板目录存在且已安装 `@wecom/aibot-node-sdk`。
+打包前 `scripts/prepare-template.js` 会将模板源复制到 `build-resources/template`（依赖目录改名 `deps` 以避开 electron-builder 对 `node_modules` 的过滤，运行时自动恢复为 `node_modules`）。模板源优先使用仓库内自带的 `robot-template/`，不存在时回退到开发模式的 `../robots/_template`；若模板依赖未安装，脚本会自动执行 `npm install`（需要联网，也可提前手动安装）。
 
 安装包默认按用户安装（免管理员权限），支持自定义安装目录与桌面 / 开始菜单快捷方式；卸载时保留 `%APPDATA%\天网` 下的配置与运行数据。
 
