@@ -7,6 +7,10 @@
   let lastLogText = '';
   let envStatus = null;
   let setupForced = false;
+  let robotOrder = null;
+  let dragId = null;
+  let dropTargetId = null;
+  let dropBefore = true;
 
   const $ = (id) => document.getElementById(id);
   const stateMeta = {
@@ -81,14 +85,61 @@
     renderDetail();
   }
 
+  function sortedRobots() {
+    if (!robotOrder) return robots;
+    const rank = new Map(robotOrder.map((id, i) => [id, i]));
+    const max = Number.MAX_SAFE_INTEGER;
+    return robots.slice().sort((a, b) => {
+      const ra = rank.has(a.id) ? rank.get(a.id) : max;
+      const rb = rank.has(b.id) ? rank.get(b.id) : max;
+      return ra - rb;
+    });
+  }
+  function clearDropMarks(ul) {
+    dropTargetId = null;
+    ul.querySelectorAll('.robot-item').forEach((x) => x.classList.remove('drop-before', 'drop-after'));
+  }
+  function markDrop(ul, el, before) {
+    if (dropTargetId === el.dataset.id && dropBefore === before) return;
+    clearDropMarks(ul);
+    dropTargetId = el.dataset.id;
+    dropBefore = before;
+    el.classList.add(before ? 'drop-before' : 'drop-after');
+  }
+  function dropRobot(sourceId, targetId, before) {
+    dragId = null;
+    const ul = $('robotList');
+    clearDropMarks(ul);
+    if (!sourceId || sourceId === targetId) return;
+    const ids = sortedRobots().map((r) => r.id);
+    const from = ids.indexOf(sourceId);
+    if (from < 0) return;
+    ids.splice(from, 1);
+    if (targetId) {
+      const to = ids.indexOf(targetId);
+      if (to < 0) ids.push(sourceId);
+      else ids.splice(before ? to : to + 1, 0, sourceId);
+    } else {
+      ids.push(sourceId);
+    }
+    robotOrder = ids;
+    renderSidebar();
+    api('/api/robots/order', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ order: ids }),
+    }).catch(() => {});
+  }
+
   function renderSidebar() {
+    if (dragId) return;
     const ul = $('robotList');
     ul.innerHTML =
-      robots
+      sortedRobots()
         .map((r) => {
           const [label, color] = stateMeta[r.state] || [r.state, 'gray'];
           const act = r.id === selectedId ? ' active' : '';
-          return `<li class="robot-item${act}" data-id="${esc(r.id)}">
+          return `<li class="robot-item${act}" data-id="${esc(r.id)}" draggable="true">
         <div class="ri-top"><span class="dot ${color}"></span><span class="ri-name">${esc(r.name)}</span></div>
         <div class="ri-sub"><span class="ri-state">${esc(label)}</span><span>${esc(r.model)}</span></div>
       </li>`;
@@ -105,7 +156,54 @@
         renderDetail();
         reloadActiveTab();
       };
+      el.addEventListener('dragstart', (e) => {
+        dragId = el.dataset.id;
+        el.classList.add('dragging');
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          try {
+            e.dataTransfer.setData('text/plain', dragId);
+          } catch {}
+        }
+      });
+      el.addEventListener('dragend', () => {
+        dragId = null;
+        clearDropMarks(ul);
+        el.classList.remove('dragging');
+        if (el.isConnected) renderSidebar();
+      });
+      el.addEventListener('dragover', (e) => {
+        if (!dragId || el.dataset.id === dragId) return;
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+        const rect = el.getBoundingClientRect();
+        markDrop(ul, el, e.clientY < rect.top + rect.height / 2);
+      });
+      el.addEventListener('drop', (e) => {
+        if (!dragId) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const rect = el.getBoundingClientRect();
+        dropRobot(dragId, el.dataset.id, e.clientY < rect.top + rect.height / 2);
+      });
     });
+    ul.ondragover = (e) => {
+      if (!dragId || e.target !== ul) return;
+      const items = ul.querySelectorAll('.robot-item');
+      if (!items.length) return;
+      const last = items[items.length - 1];
+      if (last.dataset.id === dragId) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      markDrop(ul, last, false);
+    };
+    ul.ondrop = (e) => {
+      if (!dragId || e.target !== ul) return;
+      e.preventDefault();
+      const items = ul.querySelectorAll('.robot-item');
+      const last = items.length ? items[items.length - 1] : null;
+      if (last && last.dataset.id !== dragId) dropRobot(dragId, last.dataset.id, false);
+    };
   }
 
   function renderDetail() {
@@ -207,30 +305,53 @@
     }
     const c = d.config;
     const modelOpts = MODELS.map((m) => `<option${m === c.qoderModel ? ' selected' : ''}>${m}</option>`).join('');
+    const tip = (text) => `<span class="cfg-tip" data-tip="${esc(text)}" tabindex="0">!</span>`;
+    const field = (label, id, control, desc) =>
+      `<div class="cfg-item"><label class="cfg-label" for="${id}">${label}</label><div class="cfg-control">${control}${desc ? tip(desc) : ''}</div></div>`;
     $('tab-cfg').innerHTML = `
-      <div class="cfg-grid">
-        <label>名称<input id="cfgName" value="${esc(c.name)}"></label>
-        <label>Bot ID<input id="cfgBotId" value="${esc(c.botId)}" disabled></label>
-        <label>Secret（留空不修改）<input id="cfgSecret" type="password" placeholder="${esc(c.secret)}"></label>
-        <label>PAT（留空不修改）<input id="cfgPat" type="password" placeholder="${esc(c.qoderPat)}"></label>
-        <label>工作区<input id="cfgWorkdir" value="${esc(c.qoderWorkdir)}"></label>
-        <label>附加目录（分号分隔）<input id="cfgAddDirs" value="${esc((c.qoderAddDirs || []).join(';'))}"></label>
-        <label>模型<select id="cfgModel">${modelOpts}</select></label>
-        <label>白名单 userid（逗号分隔）<input id="cfgAllowed" value="${esc((c.allowedUsers || []).join(','))}"></label>
-        <label>总超时 ms<input id="cfgTimeout" type="number" value="${esc(c.qoderTimeoutMs)}"></label>
-        <label>无进展超时 ms<input id="cfgIdle" type="number" value="${esc(c.qoderIdleTimeoutMs)}"></label>
-        <label>多轮记忆<input id="cfgMemoryEnabled" type="checkbox"${c.memoryEnabled ? ' checked' : ''}> 开启（达到轮次上限后自动压缩上文继续）</label>
-        <label>记忆轮次上限（1-50）<input id="cfgMaxTurns" type="number" min="1" max="50" value="${esc(c.maxTurns)}"></label>
-        <label>记忆有效期（分钟，0=永不过期）<input id="cfgMemoryTTL" type="number" min="0" value="${esc(c.memoryTTLMinutes)}"></label>
-        <label>读取工作区内容<input id="cfgAllowDetail" type="checkbox"${c.allowWorkspaceDetail !== false ? ' checked' : ''}> 允许回复详细文件内容（不勾选时仅回复抽象信息，不直接暴露文件原文等私密内容；机器人仍可读取工作区）</label>
-        <label>写入工作区内容<input id="cfgAllowWrite" type="checkbox"${c.allowWorkspaceWrite !== false ? ' checked' : ''}> 允许机器人修改工作区文件</label>
-        <label>强制限制本机了解范围在工作区内<input id="cfgRestrictWs" type="checkbox"${c.restrictToWorkspace ? ' checked' : ''}> 禁止访问工作区外的本机内容</label>
-        <label>仅回复工作区相关内容<input id="cfgOnlyReplyWs" type="checkbox"${c.onlyReplyWorkspace ? ' checked' : ''}> 与工作区无关的问题统一拒绝</label>
-      </div>
-      <div class="form-msg">工作区限制：保存后需重启机器人生效，限制对群聊与单聊均生效。</div>
-      <div class="cfg-actions">
-        <button id="cfgSave" class="btn green">保存</button>
-        <span id="cfgMsg" class="form-msg"></span>
+      <div class="cfg-wrap">
+        <section class="cfg-section">
+          <h3 class="cfg-section-title">基础配置</h3>
+          <div class="cfg-grid">
+            ${field('名称', 'cfgName', `<input id="cfgName" value="${esc(c.name)}">`, '机器人在天网与企业微信会话中显示的名称')}
+            ${field('Bot ID', 'cfgBotId', `<input id="cfgBotId" value="${esc(c.botId)}" disabled>`, '企业微信机器人唯一标识，只读，不支持在此修改')}
+            ${field('Secret', 'cfgSecret', `<input id="cfgSecret" type="password" placeholder="${esc(c.secret)}">`, '企业微信机器人 Secret，留空则不修改')}
+            ${field('PAT', 'cfgPat', `<input id="cfgPat" type="password" placeholder="${esc(c.qoderPat)}">`, 'Qoder 个人访问令牌，留空则不修改')}
+            ${field('工作区', 'cfgWorkdir', `<input id="cfgWorkdir" value="${esc(c.qoderWorkdir)}">`, '机器人执行任务的工作目录')}
+            ${field('附加目录', 'cfgAddDirs', `<input id="cfgAddDirs" value="${esc((c.qoderAddDirs || []).join(';'))}">`, '机器人可额外访问的目录，多个路径用分号（;）分隔')}
+            ${field('模型', 'cfgModel', `<select id="cfgModel">${modelOpts}</select>`, 'Qoder 回答使用的模型，Auto 为自动选择')}
+            ${field('白名单 userid', 'cfgAllowed', `<input id="cfgAllowed" value="${esc((c.allowedUsers || []).join(','))}">`, '允许使用机器人的企业微信 userid，多个用逗号分隔；留空时拒绝所有消息')}
+          </div>
+        </section>
+        <section class="cfg-section">
+          <h3 class="cfg-section-title">执行参数</h3>
+          <div class="cfg-grid">
+            ${field('总超时（ms）', 'cfgTimeout', `<input id="cfgTimeout" type="number" value="${esc(c.qoderTimeoutMs)}">`, '单次提问允许处理的总时长，超时后中止本次回答')}
+            ${field('无进展超时（ms）', 'cfgIdle', `<input id="cfgIdle" type="number" value="${esc(c.qoderIdleTimeoutMs)}">`, '超过该时长没有任何输出进展则判定卡死并中止')}
+          </div>
+        </section>
+        <section class="cfg-section">
+          <h3 class="cfg-section-title">记忆功能</h3>
+          <div class="cfg-grid">
+            ${field('多轮记忆', 'cfgMemoryEnabled', `<input id="cfgMemoryEnabled" type="checkbox"${c.memoryEnabled ? ' checked' : ''}>`, '开启后同一会话保持多轮上下文，达到轮次上限自动压缩上文继续；关闭后为单轮模式')}
+            ${field('记忆轮次上限', 'cfgMaxTurns', `<input id="cfgMaxTurns" type="number" min="1" max="50" value="${esc(c.maxTurns)}">`, '多轮记忆支持的最大轮次（1-50，默认 5）')}
+            ${field('记忆有效期', 'cfgMemoryTTL', `<input id="cfgMemoryTTL" type="number" min="0" value="${esc(c.memoryTTLMinutes)}">`, '距离上一条消息超过该分钟数后自动清空上下文并开启新会话；0 表示永不过期，上限 43200')}
+          </div>
+        </section>
+        <section class="cfg-section">
+          <h3 class="cfg-section-title">权限</h3>
+          <div class="cfg-grid">
+            ${field('读取工作区内容', 'cfgAllowDetail', `<input id="cfgAllowDetail" type="checkbox"${c.allowWorkspaceDetail !== false ? ' checked' : ''}>`, '允许回复详细文件内容；不勾选时仅回复抽象信息，不直接暴露文件原文、密钥等私密内容，机器人仍可读取工作区')}
+            ${field('写入工作区内容', 'cfgAllowWrite', `<input id="cfgAllowWrite" type="checkbox"${c.allowWorkspaceWrite !== false ? ' checked' : ''}>`, '允许机器人修改工作区文件；关闭后移除 Edit/Write 工具并禁用 Bash')}
+            ${field('强制限制本机了解范围在工作区内', 'cfgRestrictWs', `<input id="cfgRestrictWs" type="checkbox"${c.restrictToWorkspace ? ' checked' : ''}>`, '禁止访问工作区外的本机内容；将忽略附加目录、禁用 Bash 并降级权限模式')}
+            ${field('仅回复工作区相关内容', 'cfgOnlyReplyWs', `<input id="cfgOnlyReplyWs" type="checkbox"${c.onlyReplyWorkspace ? ' checked' : ''}>`, '与工作区无关的问题统一拒绝，不回答原问题')}
+          </div>
+        </section>
+        <div class="cfg-hint">保存后需重启机器人后生效；权限限制对群聊与单聊均生效。</div>
+        <div class="cfg-actions">
+          <button id="cfgSave" class="btn green">保存</button>
+          <span id="cfgMsg" class="form-msg"></span>
+        </div>
       </div>`;
     $('cfgSave').onclick = async () => {
       const body = {

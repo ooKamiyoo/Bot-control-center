@@ -4,7 +4,7 @@
 
 ## 功能特性
 
-- **多机器人管理**：自动发现机器人目录下的所有实例（含 `config.json` 且目录名不以 `_` 开头），汇总状态（在线空闲 / 工作中 / 已关闭 / 连接中 / 异常）
+- **多机器人管理**：自动发现机器人目录下的所有实例（含 `config.json` 且目录名不以 `_` 开头），汇总状态（在线空闲 / 工作中 / 已关闭 / 连接中 / 异常）；支持拖动调整侧栏列表显示顺序（仅影响展示排序，顺序持久化到系统配置 `robotOrder`）
 - **一键启停**：启动 / 停止 / 重启独立进程，关闭控制台窗口不影响机器人继续运行
 - **守护与自动重启**：记录期望状态（desired），每 10 秒巡检，进程异常退出自动拉起；服务启动时按期望状态自动恢复
 - **状态面板**：模型、PID、累计消耗（credits）、累计调用、最近消息、启动时间；工作中横幅显示当前轮次与已耗时
@@ -82,10 +82,10 @@ npm start            # 或双击 start-console.cmd
 
 系统级文件：
 
-| 文件                 | 说明                                                                 |
-| -------------------- | -------------------------------------------------------------------- |
-| `config.json`        | 系统配置（`robotsDir` / `nodeExe` / `qoderCliPath` / `templateDir`） |
-| `runtime-state.json` | 各机器人期望状态（desired），用于守护与自动拉起                      |
+| 文件                 | 说明                                                                                |
+| -------------------- | ----------------------------------------------------------------------------------- |
+| `config.json`        | 系统配置（`robotsDir` / `nodeExe` / `qoderCliPath` / `templateDir` / `robotOrder`） |
+| `runtime-state.json` | 各机器人期望状态（desired），用于守护与自动拉起                                     |
 
 开发模式下位于项目根目录；打包模式下位于 `%APPDATA%\天网`。
 
@@ -109,6 +109,7 @@ npm start            # 或双击 start-console.cmd
 | GET / PUT | `/api/system/env`                        | 查询 / 更新环境配置（Node、Qoder CLI、机器人目录） |
 | GET       | `/api/robots`                            | 机器人列表与状态                                   |
 | POST      | `/api/robots`                            | 添加机器人（复制模板并生成实例配置）               |
+| GET / PUT | `/api/robots/order`                      | 读取 / 保存侧栏机器人列表显示顺序                  |
 | POST      | `/api/robots/:id/start`                  | 启动机器人                                         |
 | POST      | `/api/robots/:id/stop`                   | 停止机器人                                         |
 | POST      | `/api/robots/:id/restart`                | 重启机器人                                         |

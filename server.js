@@ -14,6 +14,7 @@ const {
   getEnvStatus,
   updateSystemEnv,
   readSystemConfig,
+  writeSystemConfig,
   ensureDirs,
 } = require('./lib/paths');
 
@@ -142,10 +143,43 @@ function describeRobot(id) {
   };
 }
 
+function normalizeRobotOrder(v) {
+  if (!Array.isArray(v)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of v) {
+    const id = String(item == null ? '' : item).trim();
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+function getRobotOrder() {
+  const cfg = readSystemConfig();
+  return normalizeRobotOrder(cfg.robotOrder);
+}
+function saveRobotOrder(v) {
+  const valid = new Set(robotIds());
+  const order = normalizeRobotOrder(v).filter((id) => valid.has(id));
+  writeSystemConfig({ robotOrder: order });
+  return order;
+}
+
 function listRobots() {
-  return robotIds()
+  const list = robotIds()
     .map(describeRobot)
     .filter(Boolean);
+  const order = getRobotOrder();
+  if (!order.length) return list;
+  const rank = new Map(order.map((id, i) => [id, i]));
+  const max = Number.MAX_SAFE_INTEGER;
+  return list.sort((a, b) => {
+    const ra = rank.has(a.id) ? rank.get(a.id) : max;
+    const rb = rank.has(b.id) ? rank.get(b.id) : max;
+    return ra - rb;
+  });
 }
 
 function startRobot(id) {
@@ -460,6 +494,14 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST') {
         const body = await readBody(req);
         return sendJson(res, 200, createRobot(body));
+      }
+    }
+
+    if (p === '/api/robots/order') {
+      if (req.method === 'GET') return sendJson(res, 200, { ok: true, order: getRobotOrder() });
+      if (req.method === 'PUT') {
+        const body = await readBody(req);
+        return sendJson(res, 200, { ok: true, order: saveRobotOrder(body.order) });
       }
     }
 

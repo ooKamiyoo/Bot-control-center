@@ -1,5 +1,14 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; font-family: "Microsoft YaHei", "Segoe UI", sans-serif; background: #14171c; color: #d7dbe0; font-size: 14px; }
+
+/* 全局滚动条：隐藏轨道与按钮，仅保留主题色胶囊滑块 */
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-corner { background: transparent; }
+*::-webkit-scrollbar-button { display: none; }
+*::-webkit-scrollbar-thumb { background: rgba(110, 168, 255, 0.35); border: 2px solid transparent; border-radius: 999px; background-clip: content-box; }
+*::-webkit-scrollbar-thumb:hover { background: rgba(110, 168, 255, 0.62); background-clip: content-box; }
+*::-webkit-scrollbar-thumb:active { background: rgba(110, 168, 255, 0.78); background-clip: content-box; }
 #app { display: flex; height: 100vh; }
 
 /* 侧栏 */
@@ -7,9 +16,14 @@ html, body { margin: 0; height: 100%; font-family: "Microsoft YaHei", "Segoe UI"
 .brand { padding: 14px 16px; font-weight: 600; font-size: 15px; border-bottom: 1px solid #2a3038; display: flex; justify-content: space-between; align-items: center; }
 #clock { font-weight: 400; font-size: 12px; color: #8a93a0; }
 #robotList { list-style: none; margin: 0; padding: 8px; flex: 1; overflow-y: auto; }
-.robot-item { padding: 10px 12px; border-radius: 8px; cursor: pointer; margin-bottom: 4px; border: 1px solid transparent; }
+.robot-item { padding: 10px 12px; border-radius: 8px; cursor: pointer; margin-bottom: 4px; border: 1px solid transparent; position: relative; user-select: none; }
 .robot-item:hover { background: #222832; }
 .robot-item.active { background: #23324a; border-color: #325182; }
+.robot-item[draggable="true"] { cursor: grab; }
+.robot-item.dragging { opacity: 0.45; cursor: grabbing; }
+.robot-item.drop-before::before, .robot-item.drop-after::after { content: ""; position: absolute; left: 8px; right: 8px; height: 2px; border-radius: 2px; background: #6ea8ff; box-shadow: 0 0 6px rgba(110, 168, 255, 0.65); pointer-events: none; }
+.robot-item.drop-before::before { top: -3px; }
+.robot-item.drop-after::after { bottom: -3px; }
 .ri-top { display: flex; align-items: center; gap: 8px; }
 .ri-name { font-weight: 600; }
 .ri-sub { display: flex; justify-content: space-between; margin-top: 4px; font-size: 12px; color: #8a93a0; }
@@ -71,14 +85,34 @@ html, body { margin: 0; height: 100%; font-family: "Microsoft YaHei", "Segoe UI"
 .modal { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center; z-index: 99; }
 .modal-box { width: 460px; max-height: 88vh; overflow-y: auto; background: #1c2129; border: 1px solid #303844; border-radius: 12px; padding: 18px 20px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); }
 .modal-box h3 { margin: 0 0 12px; font-size: 16px; }
-.modal-box label, .cfg-grid label { display: block; font-size: 12px; color: #9aa3af; margin-bottom: 10px; }
-.modal-box input, .modal-box select, .cfg-grid input, .cfg-grid select { display: block; width: 100%; margin-top: 4px; background: #12161c; color: #d7dbe0; border: 1px solid #333c49; border-radius: 6px; padding: 7px 9px; font-size: 13px; }
-.modal-box input:disabled, .cfg-grid input:disabled { opacity: 0.6; }
+.modal-box label { display: block; font-size: 12px; color: #9aa3af; margin-bottom: 10px; }
+.modal-box input, .modal-box select { display: block; width: 100%; margin-top: 4px; background: #12161c; color: #d7dbe0; border: 1px solid #333c49; border-radius: 6px; padding: 7px 9px; font-size: 13px; }
+.modal-box input:disabled { opacity: 0.6; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 .form-msg { font-size: 12px; color: #9fc4ff; margin-top: 8px; min-height: 16px; }
-.cfg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 18px; max-width: 860px; }
-.cfg-grid input[type="checkbox"] { display: inline-block; width: auto; margin-right: 6px; vertical-align: middle; }
-.cfg-actions { display: flex; align-items: center; gap: 12px; margin-top: 8px; max-width: 860px; }
+
+/* 配置表单：分组卡片 + 控件末尾感叹号悬浮提示 */
+.cfg-wrap { max-width: 900px; }
+.cfg-section { background: #1b2028; border: 1px solid #2a3038; border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
+.cfg-section-title { margin: 0 0 12px; font-size: 13px; font-weight: 600; color: #a9c7ff; display: flex; align-items: center; gap: 8px; }
+.cfg-section-title::before { content: ""; width: 3px; height: 12px; border-radius: 2px; background: #6ea8ff; }
+.cfg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 18px; }
+.cfg-item { min-width: 0; }
+.cfg-label { display: block; font-size: 12px; color: #9aa3af; margin-bottom: 5px; }
+.cfg-control { display: flex; align-items: center; gap: 8px; min-height: 31px; }
+.cfg-control input, .cfg-control select { flex: 1; min-width: 0; background: #12161c; color: #d7dbe0; border: 1px solid #333c49; border-radius: 6px; padding: 7px 9px; font-size: 13px; }
+.cfg-control input:focus, .cfg-control select:focus { outline: none; border-color: #3d8bff; }
+.cfg-control input:disabled { opacity: 0.6; }
+.cfg-control input[type="checkbox"] { flex: none; width: 16px; height: 16px; margin: 0; padding: 0; accent-color: #3d8bff; cursor: pointer; }
+.cfg-tip { position: relative; flex: none; width: 16px; height: 16px; border-radius: 50%; border: 1px solid rgba(110, 168, 255, 0.5); color: #6ea8ff; font-size: 11px; line-height: 14px; text-align: center; font-weight: 600; cursor: help; user-select: none; }
+.cfg-tip::after { content: attr(data-tip); position: absolute; left: 0; top: calc(100% + 8px); width: max-content; max-width: 260px; white-space: normal; background: #1c2430; color: #d7dbe0; border: 1px solid #3a5a8a; border-radius: 8px; padding: 8px 10px; font-size: 12px; font-weight: 400; line-height: 1.55; text-align: left; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); opacity: 0; visibility: hidden; transform: translateY(-3px); transition: opacity 0.15s ease, transform 0.15s ease; pointer-events: none; z-index: 30; }
+.cfg-grid .cfg-item:nth-child(2n) .cfg-tip::after { left: auto; right: 0; }
+.cfg-tip:hover::after, .cfg-tip:focus-visible::after { opacity: 1; visibility: visible; transform: none; }
+.cfg-tip:hover, .cfg-tip:focus-visible { border-color: #6ea8ff; color: #a9c7ff; outline: none; }
+.cfg-hint { font-size: 12px; color: #8a93a0; margin: 2px 0 10px; }
+.cfg-actions { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+.cfg-actions .form-msg { margin-top: 0; }
+@media (max-width: 900px) { .cfg-grid { grid-template-columns: 1fr; } .cfg-grid .cfg-item:nth-child(2n) .cfg-tip::after { left: 0; right: auto; } }
 
 /* 更新日志 */
 .side-links { margin-top: 2px; }
