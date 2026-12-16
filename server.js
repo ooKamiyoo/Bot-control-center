@@ -294,12 +294,13 @@ function createRobot(body) {
       .filter(Boolean)[0] || {};
   const sys = readSystemConfig();
 
+  const bodyAllowedUsers = splitList(body.allowedUsers) || [];
   const config = {
     name,
     botId,
     secret,
     qoderPat: String(body.qoderPat || '').trim() || existing.qoderPat || '',
-    allowedUsers: splitList(body.allowedUsers) || existing.allowedUsers || [],
+    allowedUsers: bodyAllowedUsers,
     qoderWorkdir:
       String(body.qoderWorkdir || '').trim() || existing.qoderWorkdir || sys.defaultWorkdir || '',
     qoderAddDirs:

@@ -22,12 +22,20 @@ const {
 const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8'));
 const ts = () => new Date().toISOString();
 
-// 发送者白名单（企微 userid）；未配置或为空时默认拒绝全部（fail-closed）
+// 发送者白名单（企微 userid）；为空时不限制（以企微平台使用权限为准），有值时仅放行名单内 userid
 const allowedUsers = new Set(
   (cfg.allowedUsers || []).map((s) => String(s).trim()).filter(Boolean)
 );
 function isAllowedUser(userid) {
-  return allowedUsers.size > 0 && allowedUsers.has(String(userid || ''));
+  return allowedUsers.size === 0 || allowedUsers.has(String(userid || ''));
+}
+// 未授权发送者提示文案：带上其 userid，便于发给管理员加入白名单
+function unauthorizedNotice(userid) {
+  return (
+    '⛔ 你暂无使用权限（尚未加入机器人白名单）。\n' +
+    '请联系管理员将你的企业微信 userid 加入机器人配置的白名单后重启机器人：\n' +
+    (userid || '(未获取到 userid)')
+  );
 }
 
 const LOG_FILE = path.join(__dirname, 'bridge.log');
@@ -437,7 +445,13 @@ wsClient.on('error', (err) => log('[error]', (err && err.message) || err));
 wsClient.on('event.enter_chat', (frame) => {
   const fromUser = (frame.body && frame.body.from && frame.body.from.userid) || '';
   if (!isAllowedUser(fromUser)) {
-    log('[event.enter_chat rejected] unauthorized sender');
+    log(`[event.enter_chat rejected] unauthorized sender userid=${fromUser || '(empty)'}`);
+    wsClient
+      .replyWelcome(frame, {
+        msgtype: 'text',
+        text: { content: unauthorizedNotice(fromUser) },
+      })
+      .catch((e) => log('[replyWelcome error]', (e && e.message) || e));
     return;
   }
   log('[event.enter_chat]');
@@ -456,7 +470,10 @@ async function handleUserMessage(frame, text, sourceType) {
   const body = frame.body || {};
   const fromUser = (body.from && body.from.userid) || '';
   if (!isAllowedUser(fromUser)) {
-    log(`[message.${sourceType} rejected] unauthorized sender`);
+    log(`[message.${sourceType} rejected] unauthorized sender userid=${fromUser || '(empty)'}`);
+    wsClient
+      .replyStream(frame, generateReqId('stream'), unauthorizedNotice(fromUser), true)
+      .catch((e) => log(`[message.${sourceType} rejected reply error]`, (e && e.message) || e));
     return;
   }
   const userKey =
@@ -727,7 +744,10 @@ wsClient.on('message.voice', (frame) => {
 function replyUnsupportedMedia(frame, sourceType) {
   const fromUser = (frame.body && frame.body.from && frame.body.from.userid) || '';
   if (!isAllowedUser(fromUser)) {
-    log(`[message.${sourceType} rejected] unauthorized sender`);
+    log(`[message.${sourceType} rejected] unauthorized sender userid=${fromUser || '(empty)'}`);
+    wsClient
+      .replyStream(frame, generateReqId('stream'), unauthorizedNotice(fromUser), true)
+      .catch((e) => log(`[message.${sourceType} rejected reply error]`, (e && e.message) || e));
     return;
   }
   log(`[message.${sourceType}] received`);
@@ -757,7 +777,13 @@ log(
   `write=${cfg.allowWorkspaceWrite !== false}`,
   `restrict=${cfg.restrictToWorkspace === true}`,
   `onlyReply=${cfg.onlyReplyWorkspace === true}`,
+  `allowed=${allowedUsers.size}`,
   `workdir=${cfg.qoderWorkdir || ''}`,
   `docOutput=${DOC_OUTPUT_DIR || ''}`
 );
+if (allowedUsers.size === 0) {
+  log('[policy] 白名单 allowedUsers 为空：不做白名单限制（以企微平台使用权限为准）');
+} else {
+  log(`[policy] 白名单 allowedUsers 生效：仅放行 ${allowedUsers.size} 个 userid`);
+}
 log('[start] connecting to wss://openws.work.weixin.qq.com ...');

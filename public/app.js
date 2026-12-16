@@ -320,7 +320,7 @@
             ${field('工作区', 'cfgWorkdir', `<input id="cfgWorkdir" value="${esc(c.qoderWorkdir)}">`, '机器人执行任务的工作目录')}
             ${field('附加目录', 'cfgAddDirs', `<input id="cfgAddDirs" value="${esc((c.qoderAddDirs || []).join(';'))}">`, '机器人可额外访问的目录，多个路径用分号（;）分隔')}
             ${field('模型', 'cfgModel', `<select id="cfgModel">${modelOpts}</select>`, 'Qoder 回答使用的模型，Auto 为自动选择')}
-            ${field('白名单 userid', 'cfgAllowed', `<input id="cfgAllowed" value="${esc((c.allowedUsers || []).join(','))}">`, '允许使用机器人的企业微信 userid，多个用逗号分隔；留空时拒绝所有消息')}
+            ${field('白名单 userid', 'cfgAllowed', `<input id="cfgAllowed" value="${esc((c.allowedUsers || []).join(','))}">`, '允许使用机器人的企业微信 userid，多个用逗号分隔；留空时不限制（由企微平台使用权限把关），填写后仅名单内成员可用；被拒时日志记录发送者 userid 且机器人回复提示其 userid')}
             ${field('文档输出目录', 'cfgDocOutDir', `<input id="cfgDocOutDir" value="${esc(c.docOutputDir || '')}">`, '机器人产出的需求文档、测试用例等正式文档自动保存到该目录（由程序代为落盘，无需开放工作区写权限）；留空则关闭文档保存')}
           </div>
         </section>
@@ -425,6 +425,7 @@
       qoderAddDirs: $('fAddDirs').value,
       qoderModel: $('fModel').value,
       qoderPat: $('fPat').value,
+      allowedUsers: $('fAllowed').value,
     };
     $('mMsg').textContent = '创建中…';
     const r = await api('/api/robots', {
