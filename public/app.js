@@ -221,7 +221,12 @@
         <label>无进展超时 ms<input id="cfgIdle" type="number" value="${esc(c.qoderIdleTimeoutMs)}"></label>
         <label>多轮记忆<input id="cfgMemoryEnabled" type="checkbox"${c.memoryEnabled ? ' checked' : ''}> 开启（达到轮次上限后自动压缩上文继续）</label>
         <label>记忆轮次上限（1-50）<input id="cfgMaxTurns" type="number" min="1" max="50" value="${esc(c.maxTurns)}"></label>
+        <label>读取工作区内容<input id="cfgAllowDetail" type="checkbox"${c.allowWorkspaceDetail !== false ? ' checked' : ''}> 允许回复详细文件内容（不勾选时仅回复抽象信息，不直接暴露文件原文等私密内容；机器人仍可读取工作区）</label>
+        <label>写入工作区内容<input id="cfgAllowWrite" type="checkbox"${c.allowWorkspaceWrite !== false ? ' checked' : ''}> 允许机器人修改工作区文件</label>
+        <label>强制限制本机了解范围在工作区内<input id="cfgRestrictWs" type="checkbox"${c.restrictToWorkspace ? ' checked' : ''}> 禁止访问工作区外的本机内容</label>
+        <label>仅回复工作区相关内容<input id="cfgOnlyReplyWs" type="checkbox"${c.onlyReplyWorkspace ? ' checked' : ''}> 与工作区无关的问题统一拒绝</label>
       </div>
+      <div class="form-msg">工作区限制：保存后需重启机器人生效，限制对群聊与单聊均生效。</div>
       <div class="cfg-actions">
         <button id="cfgSave" class="btn green">保存</button>
         <span id="cfgMsg" class="form-msg"></span>
@@ -239,6 +244,10 @@
         qoderIdleTimeoutMs: Number($('cfgIdle').value) || undefined,
         memoryEnabled: $('cfgMemoryEnabled').checked,
         maxTurns: Number($('cfgMaxTurns').value) || 5,
+        allowWorkspaceDetail: $('cfgAllowDetail').checked,
+        allowWorkspaceWrite: $('cfgAllowWrite').checked,
+        restrictToWorkspace: $('cfgRestrictWs').checked,
+        onlyReplyWorkspace: $('cfgOnlyReplyWs').checked,
       };
       const r = await api(`/api/robots/${encodeURIComponent(selectedId)}/config`, {
         method: 'PUT',

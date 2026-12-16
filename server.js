@@ -273,6 +273,10 @@ function createRobot(body) {
     qoderIdleTimeoutMs: 60000,
     memoryEnabled: true,
     maxTurns: 5,
+    allowWorkspaceDetail: true,
+    allowWorkspaceWrite: true,
+    restrictToWorkspace: false,
+    onlyReplyWorkspace: false,
   };
   const node = resolveNodeExe();
   if (node.ok && node.path) config.nodeExe = node.path;
@@ -310,6 +314,13 @@ function getRobotConfig(id) {
       qoderIdleTimeoutMs: cfg.qoderIdleTimeoutMs || 60000,
       memoryEnabled: cfg.memoryEnabled !== false,
       maxTurns: normalizeMaxTurns(cfg.maxTurns),
+      allowWorkspaceDetail:
+        cfg.allowWorkspaceDetail != null
+          ? cfg.allowWorkspaceDetail !== false
+          : cfg.abstractWorkspaceContent !== true,
+      allowWorkspaceWrite: cfg.allowWorkspaceWrite !== false,
+      restrictToWorkspace: cfg.restrictToWorkspace === true,
+      onlyReplyWorkspace: cfg.onlyReplyWorkspace === true,
       allowedUsers: cfg.allowedUsers || [],
       qoderTools: cfg.qoderTools || [],
       qoderPermissionMode: cfg.qoderPermissionMode || '',
@@ -336,6 +347,17 @@ function updateRobotConfig(id, body) {
   }
   if (body.memoryEnabled != null) cfg.memoryEnabled = !!body.memoryEnabled;
   if (body.maxTurns != null) cfg.maxTurns = normalizeMaxTurns(body.maxTurns);
+  if (body.allowWorkspaceDetail != null) {
+    cfg.allowWorkspaceDetail = !!body.allowWorkspaceDetail;
+    delete cfg.abstractWorkspaceContent;
+  } else if (body.abstractWorkspaceContent != null) {
+    // 兼容旧字段：abstractWorkspaceContent=true 等价于 allowWorkspaceDetail=false
+    cfg.allowWorkspaceDetail = !body.abstractWorkspaceContent;
+    delete cfg.abstractWorkspaceContent;
+  }
+  if (body.allowWorkspaceWrite != null) cfg.allowWorkspaceWrite = !!body.allowWorkspaceWrite;
+  if (body.restrictToWorkspace != null) cfg.restrictToWorkspace = !!body.restrictToWorkspace;
+  if (body.onlyReplyWorkspace != null) cfg.onlyReplyWorkspace = !!body.onlyReplyWorkspace;
   if (body.qoderModel != null) {
     const m = str(body.qoderModel);
     if (!m || m === 'Auto') delete cfg.qoderModel;
