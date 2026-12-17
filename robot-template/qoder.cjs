@@ -140,6 +140,15 @@ const MEMORY_TTL_MS = MEMORY_TTL_MINUTES * 60000; // 0 = 永不过期
 const DOC_OUTPUT_DIR = String(cfg.docOutputDir || '').trim();
 const DOC_SAVE_ENABLED = !!DOC_OUTPUT_DIR;
 
+// 机器人角色配置：仅管理员在控制中心配置（config.json 的 rolePrompt），注入系统提示最前
+const ROLE_PROMPT = String(cfg.rolePrompt || '').trim().slice(0, 4000);
+
+// 长期记忆点：按会话作用域存储（私聊 user:<userid> / 群聊 group:<chatid>），桥接层代理读写
+const LONG_MEMORY_ENABLED = cfg.longTermMemoryEnabled === true;
+const LONG_MEMORY_FILE = path.join(__dirname, 'memory.json');
+const LONG_MEMORY_MAX_ITEMS = { user: 30, group: 50 };
+const LONG_MEMORY_MAX_CHARS = 120;
+
 // 工作区限制策略（默认值保持旧行为：详细回复允许、写入允许、范围不强制、不限制回复主题）
 const ALLOW_WS_DETAIL =
   cfg.allowWorkspaceDetail != null
@@ -246,6 +255,16 @@ function buildPolicySystemPrompt() {
   return lines.join('\n');
 }
 
+// 管理员角色配置系统提示：定义机器人身份、职责与回复风格（位于最前；工作区限制策略仍为最高优先级）
+function buildRoleSystemPrompt() {
+  if (!ROLE_PROMPT) return '';
+  return [
+    '【机器人角色设定】以下内容由管理员配置，用于定义你的身份、职责与回复风格，请始终遵循：',
+    ROLE_PROMPT,
+    '（若与后续的工作区限制、安全策略等约束冲突，以后续约束为准。）',
+  ].join('\n');
+}
+
 // 文档保存协议：配置了文档输出目录时注入；模型用 [[DOC_SAVE filename="..."]] 正文 [[DOC_SAVE_END]] 交付正式文档，
 // 由桥接层解析后写入固定目录（硬约束，不依赖写文件工具权限）
 function buildDocSystemPrompt() {
@@ -273,6 +292,136 @@ function buildDocSystemPrompt() {
   ].join('\n');
 }
 
+// ---------- 长期记忆点（私聊=个人记忆 user:<userid>；群聊=群共享记忆 group:<chatid>） ----------
+function memoryScopeOfKey(key) {
+  return String(key || '').startsWith('group:') ? 'group' : 'user';
+}
+
+function loadMemoryStore() {
+  try {
+    const data = JSON.parse(fs.readFileSync(LONG_MEMORY_FILE, 'utf8'));
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return {};
+    return data;
+  } catch {
+    return {};
+  }
+}
+
+function saveMemoryStore(store) {
+  try {
+    fs.writeFileSync(LONG_MEMORY_FILE, JSON.stringify(store, null, 2));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function normalizeMemoryText(raw) {
+  return String(raw || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, LONG_MEMORY_MAX_CHARS);
+}
+
+// 读取某作用域（user:<userid> / group:<chatid>）的长期记忆条目
+function getMemoryEntries(key) {
+  const list = loadMemoryStore()[String(key || '')];
+  if (!Array.isArray(list)) return [];
+  return list.filter((it) => it && typeof it.text === 'string' && it.text.trim());
+}
+
+// 新增一条长期记忆（自动去重；超过该作用域上限时淘汰最旧条目）
+function addMemoryEntry(key, rawText) {
+  const k = String(key || '');
+  const text = normalizeMemoryText(rawText);
+  if (!k || !text) return { added: false, reason: 'empty' };
+  const store = loadMemoryStore();
+  const list = Array.isArray(store[k]) ? store[k].filter((it) => it && it.text) : [];
+  if (list.some((it) => it.text === text)) return { added: false, reason: 'dup' };
+  const limit = LONG_MEMORY_MAX_ITEMS[memoryScopeOfKey(k)] || LONG_MEMORY_MAX_ITEMS.user;
+  list.push({ text, createdAt: new Date().toISOString() });
+  while (list.length > limit) list.shift();
+  store[k] = list;
+  if (!saveMemoryStore(store)) return { added: false, reason: 'io' };
+  return { added: true, entry: list[list.length - 1] };
+}
+
+// 删除记忆：selector 为 1 基序号、关键词（包含匹配）或 'all'（清空该作用域）
+function deleteMemoryEntry(key, selector) {
+  const k = String(key || '');
+  const sel = String(selector == null ? '' : selector).trim();
+  const store = loadMemoryStore();
+  const list = Array.isArray(store[k]) ? store[k].filter((it) => it && it.text) : [];
+  if (!k || !sel || !list.length) return { removed: 0, items: [] };
+  if (sel.toLowerCase() === 'all') {
+    delete store[k];
+    saveMemoryStore(store);
+    return { removed: list.length, items: list };
+  }
+  const idx = Number(sel);
+  if (Number.isInteger(idx) && idx >= 1 && idx <= list.length) {
+    const removed = list.splice(idx - 1, 1);
+    if (list.length) store[k] = list;
+    else delete store[k];
+    saveMemoryStore(store);
+    return { removed: 1, items: removed };
+  }
+  const kept = list.filter((it) => !it.text.includes(sel));
+  const removed = list.filter((it) => it.text.includes(sel));
+  if (removed.length) {
+    if (kept.length) store[k] = kept;
+    else delete store[k];
+    saveMemoryStore(store);
+  }
+  return { removed: removed.length, items: removed };
+}
+
+// 长期记忆系统提示：按当前会话作用域注入已保存条目与保存协议
+// 私聊=个人记忆，群聊=群共享记忆；群聊不读取用户级记忆
+function buildLongMemorySystemPrompt(memoryKey) {
+  if (!LONG_MEMORY_ENABLED || !memoryKey) return '';
+  const isGroup = memoryScopeOfKey(memoryKey) === 'group';
+  const entries = getMemoryEntries(memoryKey);
+  const lines = [];
+  if (entries.length > 0) {
+    lines.push(
+      isGroup
+        ? '【群共享长期记忆】以下是本群已保存的共享记忆条目（对本群所有成员生效），仅作为背景参考；如与用户当前明确要求冲突，以当前要求为准：'
+        : '【个人长期记忆】以下是该用户此前保存的个人长期记忆条目，仅作为背景参考；如与用户当前明确要求冲突，以当前要求为准：'
+    );
+    entries.forEach((it, i) => lines.push(`${i + 1}. ${it.text}`));
+    lines.push('');
+  }
+  if (isGroup) {
+    lines.push(
+      '【群共享长期记忆保存协议】当群内出现值得长期记住、对全群长期有效的约定或事实（群内统一术语/口径、项目代号、成员角色分工等）时，不要调用文件写入工具，直接在回答末尾输出如下标记块，由系统自动保存为本群共享记忆（对本群所有成员可见）：',
+      '[[MEMORY_SAVE]]',
+      '一句话的群共享记忆（不超过 120 字）',
+      '[[MEMORY_SAVE_END]]',
+      '规则：',
+      '1. 只保存稳定、长期有效、对全群成员成立的内容；临时上下文、一次性信息、闲聊不要保存；',
+      '2. 群聊中不读写任何成员的个人记忆，只保存群共享层级的约定与事实；',
+      '3. 严禁保存密钥、凭证、密码、token、内网地址等敏感信息；',
+      '4. 一次回复最多输出 2 条标记块；已有相同内容不要重复保存；',
+      '5. 聊天回复中不要提及记忆保存过程、标记块或文件位置（系统会自动移除标记块）。'
+    );
+  } else {
+    lines.push(
+      '【个人长期记忆保存协议】当用户明确表达值得长期记住的个人偏好、习惯或长期事实（如回复风格要求、负责的业务模块、常用术语口径）时，不要调用文件写入工具，直接在回答末尾输出如下标记块，由系统自动保存为该用户的个人长期记忆：',
+      '[[MEMORY_SAVE]]',
+      '一句话的个人记忆（不超过 120 字）',
+      '[[MEMORY_SAVE_END]]',
+      '规则：',
+      '1. 只保存稳定、长期有效的个人偏好或事实；临时上下文、一次性信息、闲聊不要保存；',
+      '2. 用户明确要求“记住…”时输出标记块保存；要求“忘记…”时可提示使用 /forget 指令；',
+      '3. 严禁保存密钥、凭证、密码、token、内网地址等敏感信息；',
+      '4. 一次回复最多输出 2 条标记块；已有相同内容不要重复保存；',
+      '5. 聊天回复中不要提及记忆保存过程、标记块或文件位置（系统会自动移除标记块）。'
+    );
+  }
+  return lines.join('\n');
+}
+
 // 终止 Qoder CLI 子进程（Windows 下 taskkill /T 兜底清理进程树）
 function killChildTree(child) {
   if (!child) return;
@@ -295,11 +444,20 @@ function killChildTree(child) {
 // 调用 Qoder CLI（headless + stream-json），返回最终回答文本
 // session: { sessionId, isNew }；onText(partialText) 在回答内容推进时回调
 // 可选 timeoutMs / idleTimeoutMs 覆盖默认超时（测试用）；applyPolicy=false 时不注入工作区限制系统提示
+// 可选 memoryKey：长期记忆作用域（私聊 user:<userid> / 群聊 group:<chatid>），用于注入对应记忆与保存协议
 // 可选 signal（AbortSignal）：中止时杀子进程并以 QODER_ABORTED 拒绝
 function askQoderStream(
   prompt,
   session,
-  { onText, timeoutMs, idleTimeoutMs, noTools, applyPolicy = true, signal } = {}
+  {
+    onText,
+    timeoutMs,
+    idleTimeoutMs,
+    noTools,
+    applyPolicy = true,
+    memoryKey,
+    signal,
+  } = {}
 ) {
   const totalMs = timeoutMs > 0 ? timeoutMs : QODER_TIMEOUT_MS;
   const idleMs = idleTimeoutMs > 0 ? idleTimeoutMs : QODER_IDLE_TIMEOUT_MS;
@@ -328,8 +486,13 @@ function askQoderStream(
     if (RESTRICT_WS && permMode === 'bypass_permissions') permMode = 'accept_edits';
     if (permMode) args.push('--permission-mode', permMode);
     if (applyPolicy) {
-      // 文档协议在前，工作区限制策略在后（策略优先级更高）
-      const policyPrompt = [buildDocSystemPrompt(), buildPolicySystemPrompt()]
+      // 角色配置在前，文档协议、长期记忆次之，工作区限制策略在后（策略优先级更高）
+      const policyPrompt = [
+        buildRoleSystemPrompt(),
+        buildDocSystemPrompt(),
+        buildLongMemorySystemPrompt(memoryKey),
+        buildPolicySystemPrompt(),
+      ]
         .filter(Boolean)
         .join('\n\n');
       if (policyPrompt) args.push('--append-system-prompt', policyPrompt);
@@ -535,6 +698,39 @@ function redactDocBlocksForStream(text) {
   return out;
 }
 
+// 解析回答中的 MEMORY_SAVE 长期记忆块并写入当前作用域（私聊=个人记忆，群聊=群共享记忆），返回移除标记块后的展示文本
+const MEMORY_SAVE_RE = /\[\[MEMORY_SAVE\]\]\r?\n?([\s\S]*?)\[\[MEMORY_SAVE_END\]\]/g;
+
+function saveMemoriesFromAnswer(answer, memoryKey) {
+  const raw = String(answer || '');
+  if (!LONG_MEMORY_ENABLED || !memoryKey || !raw) return { saved: [], text: raw };
+  const saved = [];
+  let out = raw.replace(MEMORY_SAVE_RE, (full, body) => {
+    const item = normalizeMemoryText(body);
+    if (!item) return '';
+    const r = addMemoryEntry(memoryKey, item);
+    if (r.added) saved.push({ key: memoryKey, text: item });
+    return '';
+  });
+  if (saved.length > 0) {
+    out = out
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+  return { saved, text: out };
+}
+
+// 流式展示时隐藏 MEMORY_SAVE 块（未闭合块截断），保存过程对用户静默
+function redactMemoryBlocksForStream(text) {
+  const raw = String(text || '');
+  if (!LONG_MEMORY_ENABLED || !raw || raw.indexOf('[[MEMORY_SAVE') < 0) return raw;
+  let out = raw.replace(MEMORY_SAVE_RE, '');
+  const openIdx = out.indexOf('[[MEMORY_SAVE');
+  if (openIdx >= 0) out = out.slice(0, openIdx);
+  return out;
+}
+
 module.exports = {
   askQoderStream,
   newSessionId,
@@ -543,12 +739,20 @@ module.exports = {
   buildSummarySeed,
   saveDocsFromAnswer,
   redactDocBlocksForStream,
+  saveMemoriesFromAnswer,
+  redactMemoryBlocksForStream,
+  getMemoryEntries,
+  addMemoryEntry,
+  deleteMemoryEntry,
   MAX_TURNS,
   MEMORY_ENABLED,
   MEMORY_TTL_MINUTES,
   MEMORY_TTL_MS,
   DOC_OUTPUT_DIR,
   DOC_SAVE_ENABLED,
+  ROLE_CONFIGURED: !!ROLE_PROMPT,
+  LONG_MEMORY_ENABLED,
+  LONG_MEMORY_MAX_CHARS,
   QODER_TIMEOUT_MS,
   QODER_IDLE_TIMEOUT_MS,
 };

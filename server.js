@@ -344,9 +344,11 @@ function createRobot(body) {
     qoderTimeoutMs: 300000,
     qoderIdleTimeoutMs: 60000,
     memoryEnabled: true,
+    longTermMemoryEnabled: false,
     maxTurns: 5,
     memoryTTLMinutes: 0,
     docOutputDir: '',
+    rolePrompt: '',
     allowWorkspaceDetail: true,
     allowWorkspaceWrite: true,
     restrictToWorkspace: false,
@@ -387,9 +389,11 @@ function getRobotConfig(id) {
       qoderTimeoutMs: cfg.qoderTimeoutMs || 300000,
       qoderIdleTimeoutMs: cfg.qoderIdleTimeoutMs || 60000,
       memoryEnabled: cfg.memoryEnabled !== false,
+      longTermMemoryEnabled: cfg.longTermMemoryEnabled === true,
       maxTurns: normalizeMaxTurns(cfg.maxTurns),
       memoryTTLMinutes: normalizeMemoryTTLMinutes(cfg.memoryTTLMinutes),
       docOutputDir: cfg.docOutputDir || '',
+      rolePrompt: cfg.rolePrompt || '',
       allowWorkspaceDetail:
         cfg.allowWorkspaceDetail != null
           ? cfg.allowWorkspaceDetail !== false
@@ -422,11 +426,15 @@ function updateRobotConfig(id, body) {
     cfg.qoderIdleTimeoutMs = Number(body.qoderIdleTimeoutMs);
   }
   if (body.memoryEnabled != null) cfg.memoryEnabled = !!body.memoryEnabled;
+  if (body.longTermMemoryEnabled != null) {
+    cfg.longTermMemoryEnabled = !!body.longTermMemoryEnabled;
+  }
   if (body.maxTurns != null) cfg.maxTurns = normalizeMaxTurns(body.maxTurns);
   if (body.memoryTTLMinutes != null) {
     cfg.memoryTTLMinutes = normalizeMemoryTTLMinutes(body.memoryTTLMinutes);
   }
   if (body.docOutputDir != null) cfg.docOutputDir = str(body.docOutputDir);
+  if (body.rolePrompt != null) cfg.rolePrompt = str(body.rolePrompt).slice(0, 4000);
   if (body.allowWorkspaceDetail != null) {
     cfg.allowWorkspaceDetail = !!body.allowWorkspaceDetail;
     delete cfg.abstractWorkspaceContent;
@@ -453,6 +461,63 @@ function updateRobotConfig(id, body) {
   }
   fs.writeFileSync(file, JSON.stringify(cfg, null, 2));
   return { ok: true, note: '已保存，重启机器人后生效' };
+}
+
+// ---------- 长期记忆点（memory.json：私聊 user:<userid> / 群聊 group:<chatid>） ----------
+const MEMORY_FILE_NAME = 'memory.json';
+const LONG_MEMORY_MAX_CHARS = 120;
+const LONG_MEMORY_MAX_ITEMS = { user: 30, group: 50 };
+
+function getRobotMemory(id) {
+  const data = readJson(path.join(robotsDir(), id, MEMORY_FILE_NAME));
+  const memory = {};
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
+    for (const [key, list] of Object.entries(data)) {
+      if (!/^(user|group):/.test(key) || !Array.isArray(list)) continue;
+      memory[key] = list
+        .filter((it) => it && typeof it.text === 'string' && it.text.trim())
+        .map((it) => ({ text: it.text.trim(), createdAt: it.createdAt || null }));
+    }
+  }
+  return { ok: true, memory };
+}
+
+function updateRobotMemory(id, body) {
+  const raw = body && body.memory;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, error: 'memory 格式错误' };
+  }
+  const memory = {};
+  for (const [key, list] of Object.entries(raw)) {
+    if (!/^(user|group):/.test(key) || !Array.isArray(list)) continue;
+    const scope = key.startsWith('group:') ? 'group' : 'user';
+    const limit = LONG_MEMORY_MAX_ITEMS[scope];
+    const items = list
+      .map((it) => {
+        const text = String((it && it.text) || '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, LONG_MEMORY_MAX_CHARS);
+        if (!text) return null;
+        const createdAt =
+          it && it.createdAt && Number.isFinite(Date.parse(it.createdAt))
+            ? new Date(it.createdAt).toISOString()
+            : new Date().toISOString();
+        return { text, createdAt };
+      })
+      .filter(Boolean)
+      .slice(-limit);
+    if (items.length) memory[key] = items;
+  }
+  try {
+    fs.writeFileSync(
+      path.join(robotsDir(), id, MEMORY_FILE_NAME),
+      JSON.stringify(memory, null, 2)
+    );
+  } catch (e) {
+    return { ok: false, error: (e && e.message) || String(e) };
+  }
+  return { ok: true, note: '记忆已保存，下次对话生效' };
 }
 
 // ---------- 守护（watchdog） ----------
@@ -559,7 +624,9 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, log: watchdogLog });
     }
 
-    const m = p.match(/^\/api\/robots\/([^/]+)\/(start|stop|restart|delete|conversations|log|config)$/);
+    const m = p.match(
+      /^\/api\/robots\/([^/]+)\/(start|stop|restart|delete|conversations|log|config|memory)$/
+    );
     if (m) {
       const id = decodeURIComponent(m[1]);
       const action = m[2];
@@ -573,6 +640,13 @@ const server = http.createServer(async (req, res) => {
         if (req.method === 'PUT') {
           const body = await readBody(req);
           return sendJson(res, 200, updateRobotConfig(id, body));
+        }
+      }
+      if (action === 'memory') {
+        if (req.method === 'GET') return sendJson(res, 200, getRobotMemory(id));
+        if (req.method === 'PUT') {
+          const body = await readBody(req);
+          return sendJson(res, 200, updateRobotMemory(id, body));
         }
       }
       if (action === 'conversations' && req.method === 'GET') {

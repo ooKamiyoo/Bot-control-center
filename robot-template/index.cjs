@@ -12,7 +12,15 @@ const {
   buildSummarySeed,
   saveDocsFromAnswer,
   redactDocBlocksForStream,
+  saveMemoriesFromAnswer,
+  redactMemoryBlocksForStream,
+  getMemoryEntries,
+  addMemoryEntry,
+  deleteMemoryEntry,
   DOC_OUTPUT_DIR,
+  LONG_MEMORY_ENABLED,
+  LONG_MEMORY_MAX_CHARS,
+  ROLE_CONFIGURED,
   MAX_TURNS,
   MEMORY_ENABLED,
   MEMORY_TTL_MINUTES,
@@ -137,15 +145,27 @@ function pruneExpiredSessions() {
 // 当前正在执行的回答任务（每个会话 key 至多一个），供「停止 / 清空记忆」指令中断
 const activeTasks = new Map(); // userKey -> { controller, frame, streamId, done }
 
-// 对话指令（整句精确匹配，避免误伤正常提问）
+// 对话指令（整句精确匹配 / 斜杠前缀，避免误伤正常提问）
 const STOP_COMMANDS = new Set(['停止', '/stop']);
 const CLEAR_COMMANDS = new Set(['清空记忆', '/clear']);
+const MEMORY_VIEW_COMMANDS = new Set(['查看记忆', '/memory']);
 function parseCommand(text) {
-  const normalized = String(text || '').trim().toLowerCase();
+  const raw = String(text || '').trim();
+  const normalized = raw.toLowerCase();
   if (!normalized) return null;
-  if (STOP_COMMANDS.has(normalized)) return 'stop';
-  if (CLEAR_COMMANDS.has(normalized)) return 'clear';
+  if (STOP_COMMANDS.has(normalized)) return { cmd: 'stop' };
+  if (CLEAR_COMMANDS.has(normalized)) return { cmd: 'clear' };
+  if (MEMORY_VIEW_COMMANDS.has(normalized)) return { cmd: 'memory_list' };
+  const remember = /^\/remember(?:\s+([\s\S]+))?$/i.exec(raw);
+  if (remember) return { cmd: 'memory_add', arg: (remember[1] || '').trim() };
+  const forget = /^\/forget(?:\s+([\s\S]+))?$/i.exec(raw);
+  if (forget) return { cmd: 'memory_del', arg: (forget[1] || '').trim() };
   return null;
+}
+
+// 长期记忆作用域说明：群聊仅群共享记忆，私聊仅个人记忆
+function memoryScopeLabel(userKey) {
+  return String(userKey || '').startsWith('group:') ? '本群共享记忆' : '个人记忆';
 }
 
 // 同一会话的消息串行处理（避免并发打乱轮次）
@@ -383,7 +403,73 @@ function replyCommand(frame, text) {
     .catch((e) => log('[command reply error]', (e && e.message) || e));
 }
 
-async function handleCommand(frame, cmd, userKey) {
+async function handleMemoryCommand(frame, cmd, arg, userKey) {
+  const scope = memoryScopeLabel(userKey);
+  if (!LONG_MEMORY_ENABLED) {
+    await replyCommand(
+      frame,
+      '当前机器人未开启长期记忆功能（需管理员在控制中心配置页勾选「长期记忆点」并重启机器人）。'
+    );
+    return;
+  }
+  const isGroup = String(userKey || '').startsWith('group:');
+  const scopeTip = isGroup
+    ? '群聊仅支持群共享记忆；个人记忆请在私聊中查看与修改。'
+    : '单聊仅支持个人记忆。';
+  if (cmd === 'memory_list') {
+    const entries = getMemoryEntries(userKey);
+    if (!entries.length) {
+      await replyCommand(
+        frame,
+        `📝 当前${scope}为空。\n${scopeTip}\n添加：/remember 内容\n删除：/forget 序号 或 /forget all`
+      );
+      return;
+    }
+    const lines = [`📝 ${scope}（共 ${entries.length} 条）：`];
+    entries.forEach((it, i) => lines.push(`${i + 1}. ${it.text}`));
+    lines.push('', `${scopeTip}\n添加：/remember 内容\n删除：/forget 序号 或 /forget all`);
+    log(`[command.memory] list key=${userKey} count=${entries.length}`);
+    await replyCommand(frame, truncateUtf8(lines.join('\n'), REPLY_MAX_BYTES));
+    return;
+  }
+  if (cmd === 'memory_add') {
+    const text = String(arg || '').trim();
+    if (!text) {
+      await replyCommand(
+        frame,
+        `用法：/remember 需要长期记住的内容（不超过 ${LONG_MEMORY_MAX_CHARS} 字，保存到${scope}）`
+      );
+      return;
+    }
+    const r = addMemoryEntry(userKey, text);
+    if (r.added) {
+      log(`[command.memory] add key=${userKey}`);
+      await replyCommand(frame, `✅ 已保存到${scope}（${r.entry.text}）。`);
+    } else if (r.reason === 'dup') {
+      await replyCommand(frame, `该内容已在${scope}中，无需重复保存。`);
+    } else {
+      await replyCommand(frame, '⚠️ 保存失败，请稍后重试。');
+    }
+    return;
+  }
+  if (cmd === 'memory_del') {
+    const sel = String(arg || '').trim();
+    if (!sel) {
+      await replyCommand(frame, '用法：/forget 序号 或 /forget all（先发送 /memory 查看编号与内容）');
+      return;
+    }
+    const r = deleteMemoryEntry(userKey, sel);
+    if (r.removed > 0) {
+      log(`[command.memory] del key=${userKey} removed=${r.removed}`);
+      await replyCommand(frame, `🗑️ 已从${scope}删除 ${r.removed} 条。`);
+    } else {
+      await replyCommand(frame, `未找到匹配的${scope}条目（先发送 /memory 查看编号与内容）。`);
+    }
+  }
+}
+
+async function handleCommand(frame, parsed, userKey) {
+  const cmd = parsed && parsed.cmd;
   if (cmd === 'stop') {
     const active = activeTasks.get(userKey);
     if (active) {
@@ -424,6 +510,10 @@ async function handleCommand(frame, cmd, userKey) {
       parts.push('当前未开启多轮记忆，无记忆可清空。');
     }
     await replyCommand(frame, parts.join('\n'));
+    return;
+  }
+  if (cmd === 'memory_list' || cmd === 'memory_add' || cmd === 'memory_del') {
+    await handleMemoryCommand(frame, cmd, (parsed && parsed.arg) || '', userKey);
   }
 }
 
@@ -599,8 +689,12 @@ async function handleUserMessage(frame, text, sourceType) {
         prompt,
         { sessionId: sess.sessionId, isNew },
         {
+          memoryKey: userKey,
           onText: (partial) => {
-            const body = truncateUtf8(redactDocBlocksForStream(partial), REPLY_MAX_BYTES);
+            const body = truncateUtf8(
+              redactMemoryBlocksForStream(redactDocBlocksForStream(partial)),
+              REPLY_MAX_BYTES
+            );
             if (body === lastPartial) return;
             lastPartial = body;
             wsClient.replyStream(frame, streamId, body, false).catch(() => {});
@@ -610,13 +704,24 @@ async function handleUserMessage(frame, text, sourceType) {
       );
 
       // 桥接层代理落盘：解析回答中的 DOC_SAVE 文档块写入指定目录，展示文本用保存结果替换块正文
-      const { saved: savedDocs, text: answerText } = saveDocsFromAnswer(answer);
+      const { saved: savedDocs, text: docAnswerText } = saveDocsFromAnswer(answer);
       if (savedDocs.length) {
         log(
           '[doc] saved',
           savedDocs
             .map((d) => (d.error ? `${d.filename}:error=${d.error}` : `${d.filename}:${d.bytes}B`))
             .join(', ')
+        );
+      }
+      // 长期记忆点：解析回答中的 MEMORY_SAVE 块写入当前作用域（私聊=个人记忆，群聊=群共享记忆），块内容对用户静默
+      const { saved: savedMemories, text: answerText } = saveMemoriesFromAnswer(
+        docAnswerText,
+        userKey
+      );
+      if (savedMemories.length) {
+        log(
+          '[long-memory] saved',
+          savedMemories.map((m) => `${m.key}:${m.text.slice(0, 40)}`).join(' | ')
         );
       }
 
@@ -645,6 +750,7 @@ async function handleUserMessage(frame, text, sourceType) {
         ...(quoteRecord ? { quote: quoteRecord } : {}),
         answer: answerText,
         ...(savedDocs.length ? { docs: savedDocs } : {}),
+        ...(savedMemories.length ? { memories: savedMemories } : {}),
         credits: credits == null ? null : credits,
         durationMs: Date.now() - startedAtMs,
         maxTurns: MAX_TURNS,
@@ -780,7 +886,9 @@ log(
   `allowed=${allowedUsers.size}`,
   `workdir=${cfg.qoderWorkdir || ''}`,
   `addDirs=${(Array.isArray(cfg.qoderAddDirs) ? cfg.qoderAddDirs : []).join(';')}`,
-  `docOutput=${DOC_OUTPUT_DIR || ''}`
+  `docOutput=${DOC_OUTPUT_DIR || ''}`,
+  `longMemory=${LONG_MEMORY_ENABLED}`,
+  `role=${ROLE_CONFIGURED ? 'set' : 'none'}`
 );
 if (allowedUsers.size === 0) {
   log('[policy] 白名单 allowedUsers 为空：不做白名单限制（以企微平台使用权限为准）');

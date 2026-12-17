@@ -1,6 +1,7 @@
 (() => {
   let robots = [];
   let selectedId = null;
+  let memDraft = null;
   let activeTab = 'conv';
   let acting = false;
   let lastConvKey = '';
@@ -65,6 +66,7 @@
   }
   function reloadActiveTab() {
     if (activeTab === 'cfg') loadConfig();
+    else if (activeTab === 'role') loadRoleConfig();
     else refreshTab();
   }
 
@@ -80,6 +82,7 @@
       selectedId = robots[0] ? robots[0].id : null;
       resetTabsCache();
       if (activeTab === 'cfg') loadConfig();
+      else if (activeTab === 'role') loadRoleConfig();
     }
     renderSidebar();
     renderDetail();
@@ -297,6 +300,103 @@
   }
 
   // 配置 Tab
+  function memScopeLabel(key) {
+    return String(key || '').startsWith('group:') ? '群共享记忆' : '用户个人记忆';
+  }
+
+  function renderMemoryDraft() {
+    const wrap = $('memWrap');
+    if (!wrap) return;
+    if (memDraft === null) {
+      wrap.innerHTML = '<div class="placeholder">加载中…</div>';
+      return;
+    }
+    const keys = Object.keys(memDraft).sort();
+    if (!keys.length) {
+      wrap.innerHTML = '<div class="placeholder">暂无长期记忆条目</div>';
+      return;
+    }
+    wrap.innerHTML = keys
+      .map((key) => {
+        const list = memDraft[key] || [];
+        const rows = list
+          .map(
+            (it, i) =>
+              `<div class="mem-row"><span class="mem-idx">${i + 1}.</span>` +
+              `<input class="mem-text" data-key="${esc(key)}" data-idx="${i}" maxlength="120" value="${esc(it.text || '')}">` +
+              `<button class="btn mem-del" data-key="${esc(key)}" data-idx="${i}">删除</button></div>`
+          )
+          .join('');
+        return (
+          `<div class="mem-group"><div class="mem-head">` +
+          `<span class="mem-key"><b>${esc(memScopeLabel(key))}</b> · ${esc(key)}</span>` +
+          `<span><button class="btn mem-add" data-key="${esc(key)}">＋ 添加一条</button> ` +
+          `<button class="btn danger mem-clear" data-key="${esc(key)}">清空</button></span></div>` +
+          `${rows || '<div class="mem-empty">（空）</div>'}</div>`
+        );
+      })
+      .join('');
+    wrap.querySelectorAll('.mem-text').forEach((el) => {
+      el.oninput = () => {
+        const k = el.dataset.key;
+        const i = Number(el.dataset.idx);
+        if (memDraft[k] && memDraft[k][i]) memDraft[k][i].text = el.value;
+      };
+    });
+    wrap.querySelectorAll('.mem-del').forEach((el) => {
+      el.onclick = () => {
+        const k = el.dataset.key;
+        const i = Number(el.dataset.idx);
+        if (!memDraft[k]) return;
+        memDraft[k].splice(i, 1);
+        if (!memDraft[k].length) delete memDraft[k];
+        renderMemoryDraft();
+      };
+    });
+    wrap.querySelectorAll('.mem-add').forEach((el) => {
+      el.onclick = () => {
+        const k = el.dataset.key;
+        if (!memDraft[k]) memDraft[k] = [];
+        memDraft[k].push({ text: '', createdAt: new Date().toISOString() });
+        renderMemoryDraft();
+      };
+    });
+    wrap.querySelectorAll('.mem-clear').forEach((el) => {
+      el.onclick = () => {
+        const k = el.dataset.key;
+        if (!window.confirm(`清空「${memScopeLabel(k)} ${k}」的全部记忆？`)) return;
+        delete memDraft[k];
+        renderMemoryDraft();
+      };
+    });
+  }
+
+  function addMemoryBucket(prefix, tipText) {
+    if (memDraft === null) memDraft = {};
+    const raw = window.prompt(tipText);
+    if (!raw) return;
+    const id = String(raw)
+      .trim()
+      .replace(/^[a-z]+:/i, '');
+    if (!id) return;
+    const key = `${prefix}:${id}`;
+    if (!memDraft[key]) memDraft[key] = [];
+    renderMemoryDraft();
+  }
+
+  async function loadRobotMemory() {
+    const id = selectedId;
+    if (!id) return;
+    let memory = {};
+    try {
+      const d = await api(`/api/robots/${encodeURIComponent(id)}/memory`);
+      memory = (d && d.ok && d.memory) || {};
+    } catch {}
+    if (selectedId !== id) return;
+    memDraft = memory;
+    renderMemoryDraft();
+  }
+
   async function loadConfig() {
     if (!selectedId) return;
     const d = await api(`/api/robots/${encodeURIComponent(selectedId)}/config`);
@@ -311,49 +411,41 @@
       `<div class="cfg-item"><label class="cfg-label" for="${id}">${label}</label><div class="cfg-control">${control}${desc ? tip(desc) : ''}</div></div>`;
     $('tab-cfg').innerHTML = `
       <div class="cfg-wrap">
-        <section class="cfg-section">
-          <h3 class="cfg-section-title">基础配置</h3>
-          <div class="cfg-grid">
-            ${field('名称', 'cfgName', `<input id="cfgName" value="${esc(c.name)}">`, '机器人在天网与企业微信会话中显示的名称')}
-            ${field('Bot ID', 'cfgBotId', `<input id="cfgBotId" value="${esc(c.botId)}" disabled>`, '企业微信机器人唯一标识，只读，不支持在此修改')}
-            ${field('Secret', 'cfgSecret', `<input id="cfgSecret" type="password" placeholder="${esc(c.secret)}">`, '企业微信机器人 Secret，留空则不修改')}
-            ${field('PAT', 'cfgPat', `<input id="cfgPat" type="password" placeholder="${esc(c.qoderPat)}">`, 'Qoder 个人访问令牌，留空则不修改')}
-            ${field('工作区', 'cfgWorkdir', `<input id="cfgWorkdir" value="${esc(c.qoderWorkdir)}">`, '机器人执行任务的工作目录')}
-            ${field('附加目录', 'cfgAddDirs', `<input id="cfgAddDirs" value="${esc((c.qoderAddDirs || []).join(';'))}">`, '机器人可额外访问的目录，多个路径用分号（;）分隔')}
-            ${field('模型', 'cfgModel', `<select id="cfgModel">${modelOpts}</select>`, 'Qoder 回答使用的模型，Auto 为自动选择')}
-            ${field('白名单 userid', 'cfgAllowed', `<input id="cfgAllowed" value="${esc((c.allowedUsers || []).join(','))}">`, '允许使用机器人的企业微信 userid，多个用逗号分隔；留空时不限制（由企微平台使用权限把关），填写后仅名单内成员可用；被拒时日志记录发送者 userid 且机器人回复提示其 userid')}
-            ${field('文档输出目录', 'cfgDocOutDir', `<input id="cfgDocOutDir" value="${esc(c.docOutputDir || '')}">`, '机器人产出的需求文档、测试用例等正式文档自动保存到该目录（由程序代为落盘，无需开放工作区写权限）；留空则关闭文档保存')}
+          <section class="cfg-section">
+            <h3 class="cfg-section-title">基础配置</h3>
+            <div class="cfg-grid">
+              ${field('名称', 'cfgName', `<input id="cfgName" value="${esc(c.name)}">`, '机器人在天网与企业微信会话中显示的名称')}
+              ${field('Bot ID', 'cfgBotId', `<input id="cfgBotId" value="${esc(c.botId)}" disabled>`, '企业微信机器人唯一标识，只读，不支持在此修改')}
+              ${field('Secret', 'cfgSecret', `<input id="cfgSecret" type="password" placeholder="${esc(c.secret)}">`, '企业微信机器人 Secret，留空则不修改')}
+              ${field('PAT', 'cfgPat', `<input id="cfgPat" type="password" placeholder="${esc(c.qoderPat)}">`, 'Qoder 个人访问令牌，留空则不修改')}
+              ${field('工作区', 'cfgWorkdir', `<input id="cfgWorkdir" value="${esc(c.qoderWorkdir)}">`, '机器人执行任务的工作目录')}
+              ${field('附加目录', 'cfgAddDirs', `<input id="cfgAddDirs" value="${esc((c.qoderAddDirs || []).join(';'))}">`, '机器人可额外访问的目录，多个路径用分号（;）分隔')}
+              ${field('模型', 'cfgModel', `<select id="cfgModel">${modelOpts}</select>`, 'Qoder 回答使用的模型，Auto 为自动选择')}
+              ${field('白名单 userid', 'cfgAllowed', `<input id="cfgAllowed" value="${esc((c.allowedUsers || []).join(','))}">`, '允许使用机器人的企业微信 userid，多个用逗号分隔；留空时不限制（由企微平台使用权限把关），填写后仅名单内成员可用；被拒时日志记录发送者 userid 且机器人回复提示其 userid')}
+              ${field('文档输出目录', 'cfgDocOutDir', `<input id="cfgDocOutDir" value="${esc(c.docOutputDir || '')}">`, '机器人产出的需求文档、测试用例等正式文档自动保存到该目录（由程序代为落盘，无需开放工作区写权限）；留空则关闭文档保存')}
+            </div>
+          </section>
+          <section class="cfg-section">
+            <h3 class="cfg-section-title">执行参数</h3>
+            <div class="cfg-grid">
+              ${field('总超时（ms）', 'cfgTimeout', `<input id="cfgTimeout" type="number" value="${esc(c.qoderTimeoutMs)}">`, '单次提问允许处理的总时长，超时后中止本次回答')}
+              ${field('无进展超时（ms）', 'cfgIdle', `<input id="cfgIdle" type="number" value="${esc(c.qoderIdleTimeoutMs)}">`, '超过该时长没有任何输出进展则判定卡死并中止')}
+            </div>
+          </section>
+          <section class="cfg-section">
+            <h3 class="cfg-section-title">权限</h3>
+            <div class="cfg-grid">
+              ${field('读取工作区内容', 'cfgAllowDetail', `<input id="cfgAllowDetail" type="checkbox"${c.allowWorkspaceDetail !== false ? ' checked' : ''}>`, '允许回复详细文件内容；不勾选时仅回复抽象信息，不直接暴露文件原文、密钥等私密内容，机器人仍可读取工作区')}
+              ${field('写入工作区内容', 'cfgAllowWrite', `<input id="cfgAllowWrite" type="checkbox"${c.allowWorkspaceWrite !== false ? ' checked' : ''}>`, '允许机器人修改工作区文件；关闭后移除 Edit/Write 工具并禁用 Bash')}
+              ${field('强制限制本机了解范围在工作区及附加目录内', 'cfgRestrictWs', `<input id="cfgRestrictWs" type="checkbox"${c.restrictToWorkspace ? ' checked' : ''}>`, '禁止访问工作区及附加目录之外的本机内容；禁用 Bash 并降级权限模式')}
+              ${field('仅回复工作区相关内容', 'cfgOnlyReplyWs', `<input id="cfgOnlyReplyWs" type="checkbox"${c.onlyReplyWorkspace ? ' checked' : ''}>`, '与工作区无关的问题统一拒绝，不回答原问题')}
+            </div>
+          </section>
+          <div class="cfg-hint">保存后需重启机器人后生效；权限限制对群聊与单聊均生效。</div>
+          <div class="cfg-actions">
+            <button id="cfgSave" class="btn green">保存系统配置</button>
+            <span id="cfgMsg" class="form-msg"></span>
           </div>
-        </section>
-        <section class="cfg-section">
-          <h3 class="cfg-section-title">执行参数</h3>
-          <div class="cfg-grid">
-            ${field('总超时（ms）', 'cfgTimeout', `<input id="cfgTimeout" type="number" value="${esc(c.qoderTimeoutMs)}">`, '单次提问允许处理的总时长，超时后中止本次回答')}
-            ${field('无进展超时（ms）', 'cfgIdle', `<input id="cfgIdle" type="number" value="${esc(c.qoderIdleTimeoutMs)}">`, '超过该时长没有任何输出进展则判定卡死并中止')}
-          </div>
-        </section>
-        <section class="cfg-section">
-          <h3 class="cfg-section-title">记忆功能</h3>
-          <div class="cfg-grid">
-            ${field('多轮记忆', 'cfgMemoryEnabled', `<input id="cfgMemoryEnabled" type="checkbox"${c.memoryEnabled ? ' checked' : ''}>`, '开启后同一会话保持多轮上下文，达到轮次上限自动压缩上文继续；关闭后为单轮模式')}
-            ${field('记忆轮次上限', 'cfgMaxTurns', `<input id="cfgMaxTurns" type="number" min="1" max="50" value="${esc(c.maxTurns)}">`, '多轮记忆支持的最大轮次（1-50，默认 5）')}
-            ${field('记忆有效期', 'cfgMemoryTTL', `<input id="cfgMemoryTTL" type="number" min="0" value="${esc(c.memoryTTLMinutes)}">`, '距离上一条消息超过该分钟数后自动清空上下文并开启新会话；0 表示永不过期，上限 43200')}
-          </div>
-        </section>
-        <section class="cfg-section">
-          <h3 class="cfg-section-title">权限</h3>
-          <div class="cfg-grid">
-            ${field('读取工作区内容', 'cfgAllowDetail', `<input id="cfgAllowDetail" type="checkbox"${c.allowWorkspaceDetail !== false ? ' checked' : ''}>`, '允许回复详细文件内容；不勾选时仅回复抽象信息，不直接暴露文件原文、密钥等私密内容，机器人仍可读取工作区')}
-            ${field('写入工作区内容', 'cfgAllowWrite', `<input id="cfgAllowWrite" type="checkbox"${c.allowWorkspaceWrite !== false ? ' checked' : ''}>`, '允许机器人修改工作区文件；关闭后移除 Edit/Write 工具并禁用 Bash')}
-            ${field('强制限制本机了解范围在工作区及附加目录内', 'cfgRestrictWs', `<input id="cfgRestrictWs" type="checkbox"${c.restrictToWorkspace ? ' checked' : ''}>`, '禁止访问工作区及附加目录之外的本机内容；禁用 Bash 并降级权限模式')}
-            ${field('仅回复工作区相关内容', 'cfgOnlyReplyWs', `<input id="cfgOnlyReplyWs" type="checkbox"${c.onlyReplyWorkspace ? ' checked' : ''}>`, '与工作区无关的问题统一拒绝，不回答原问题')}
-          </div>
-        </section>
-        <div class="cfg-hint">保存后需重启机器人后生效；权限限制对群聊与单聊均生效。</div>
-        <div class="cfg-actions">
-          <button id="cfgSave" class="btn green">保存</button>
-          <span id="cfgMsg" class="form-msg"></span>
-        </div>
       </div>`;
     $('cfgSave').onclick = async () => {
       const body = {
@@ -367,9 +459,6 @@
         docOutputDir: $('cfgDocOutDir').value,
         qoderTimeoutMs: Number($('cfgTimeout').value) || undefined,
         qoderIdleTimeoutMs: Number($('cfgIdle').value) || undefined,
-        memoryEnabled: $('cfgMemoryEnabled').checked,
-        maxTurns: Number($('cfgMaxTurns').value) || 5,
-        memoryTTLMinutes: Math.max(0, Math.floor(Number($('cfgMemoryTTL').value) || 0)),
         allowWorkspaceDetail: $('cfgAllowDetail').checked,
         allowWorkspaceWrite: $('cfgAllowWrite').checked,
         restrictToWorkspace: $('cfgRestrictWs').checked,
@@ -384,6 +473,101 @@
     };
   }
 
+  async function loadRoleConfig() {
+    if (!selectedId) return;
+    const d = await api(`/api/robots/${encodeURIComponent(selectedId)}/config`);
+    if (!d || !d.ok) {
+      $('tab-role').innerHTML = `<div class="placeholder">${esc((d && d.error) || '加载失败')}</div>`;
+      return;
+    }
+    const c = d.config;
+    const tip = (text) => `<span class="cfg-tip" data-tip="${esc(text)}" tabindex="0">!</span>`;
+    const field = (label, id, control, desc) =>
+      `<div class="cfg-item"><label class="cfg-label" for="${id}">${label}</label><div class="cfg-control">${control}${desc ? tip(desc) : ''}</div></div>`;
+    $('tab-role').innerHTML = `
+      <div class="cfg-wrap">
+        <section class="cfg-section">
+          <h3 class="cfg-section-title">角色设定（管理员）</h3>
+          <div class="cfg-hint">定义本机器人的身份、职责与回复风格（例如“你是业务中台项目前端智能助手…”）；每次回答都会作为系统提示注入，群聊与单聊均生效；仅可在本控制中心配置，普通用户对话中不可查看或修改；留空则不注入。保存后需重启机器人生效。</div>
+          <div class="cfg-control cfg-role">
+            <textarea id="cfgRolePrompt" rows="5" maxlength="4000" placeholder="留空则不注入角色设定">${esc(c.rolePrompt || '')}</textarea>
+          </div>
+        </section>
+        <section class="cfg-section">
+          <h3 class="cfg-section-title">记忆功能</h3>
+          <div class="cfg-grid">
+            ${field('多轮记忆', 'cfgMemoryEnabled', `<input id="cfgMemoryEnabled" type="checkbox"${c.memoryEnabled ? ' checked' : ''}>`, '开启后同一会话保持多轮上下文，达到轮次上限自动压缩上文继续；关闭后为单轮模式')}
+            ${field('长期记忆点', 'cfgLongMemory', `<input id="cfgLongMemory" type="checkbox"${c.longTermMemoryEnabled ? ' checked' : ''}>`, '开启后保存长期偏好与约定：私聊使用个人记忆，群聊仅使用群共享记忆（不读取个人记忆）；保存并重启后生效；对话中可用 /memory、/remember、/forget 查看与修改')}
+            ${field('记忆轮次上限', 'cfgMaxTurns', `<input id="cfgMaxTurns" type="number" min="1" max="50" value="${esc(c.maxTurns)}">`, '多轮记忆支持的最大轮次（1-50，默认 5）')}
+            ${field('记忆有效期', 'cfgMemoryTTL', `<input id="cfgMemoryTTL" type="number" min="0" value="${esc(c.memoryTTLMinutes)}">`, '距离上一条消息超过该分钟数后自动清空上下文并开启新会话；0 表示永不过期，上限 43200')}
+          </div>
+        </section>
+        <section class="cfg-section">
+          <h3 class="cfg-section-title">长期记忆管理</h3>
+          <div class="cfg-hint">长期记忆按作用域保存：私聊=个人记忆（user:&lt;userid&gt;），群聊=群共享记忆（group:&lt;chatid&gt;），群聊不读取个人记忆。对话指令：查看 /memory（或「查看记忆」）、添加 /remember 内容、删除 /forget 序号 或 /forget all。此处修改记忆无需重启，下次对话生效。</div>
+          <div id="memWrap"><div class="placeholder">加载中…</div></div>
+          <div class="cfg-actions" style="margin-top:10px">
+            <button id="memAddUser" class="btn">＋ 添加用户记忆</button>
+            <button id="memAddGroup" class="btn">＋ 添加群共享记忆</button>
+            <button id="memSave" class="btn green">保存记忆</button>
+            <span id="memMsg" class="form-msg"></span>
+          </div>
+        </section>
+        <div class="cfg-hint">角色配置与记忆开关保存后需重启机器人生效；长期记忆条目的修改无需重启，下次对话生效。</div>
+        <div class="cfg-actions">
+          <button id="cfgRoleSave" class="btn green">保存角色配置</button>
+          <span id="cfgRoleMsg" class="form-msg"></span>
+        </div>
+      </div>`;
+    $('cfgRoleSave').onclick = async () => {
+      const body = {
+        rolePrompt: $('cfgRolePrompt').value,
+        memoryEnabled: $('cfgMemoryEnabled').checked,
+        longTermMemoryEnabled: $('cfgLongMemory').checked,
+        maxTurns: Number($('cfgMaxTurns').value) || 5,
+        memoryTTLMinutes: Math.max(0, Math.floor(Number($('cfgMemoryTTL').value) || 0)),
+      };
+      const r = await api(`/api/robots/${encodeURIComponent(selectedId)}/config`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      $('cfgRoleMsg').textContent = r.ok ? r.note || '已保存' : '失败：' + (r.error || '');
+    };
+    $('memAddUser').onclick = () =>
+      addMemoryBucket('user', '输入用户 userid（不含 user: 前缀）');
+    $('memAddGroup').onclick = () =>
+      addMemoryBucket('group', '输入群 chatid（不含 group: 前缀）');
+    $('memSave').onclick = async () => {
+      const out = {};
+      for (const [key, list] of Object.entries(memDraft || {})) {
+        const items = (list || [])
+          .map((it) => ({
+            text: String((it && it.text) || '')
+              .replace(/\s+/g, ' ')
+              .trim(),
+            createdAt: (it && it.createdAt) || undefined,
+          }))
+          .filter((it) => it.text);
+        if (items.length) out[key] = items;
+      }
+      $('memMsg').textContent = '保存中…';
+      const r = await api(`/api/robots/${encodeURIComponent(selectedId)}/memory`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ memory: out }),
+      });
+      $('memMsg').textContent =
+        r && r.ok ? r.note || '已保存' : '失败：' + ((r && r.error) || '');
+      if (r && r.ok) {
+        memDraft = out;
+        renderMemoryDraft();
+      }
+    };
+    memDraft = null;
+    loadRobotMemory();
+  }
+
   document.querySelectorAll('.tab').forEach((btn) => {
     btn.onclick = () => {
       activeTab = btn.dataset.tab;
@@ -391,6 +575,7 @@
       $('tab-conv').classList.toggle('hidden', activeTab !== 'conv');
       $('tab-log').classList.toggle('hidden', activeTab !== 'log');
       $('tab-cfg').classList.toggle('hidden', activeTab !== 'cfg');
+      $('tab-role').classList.toggle('hidden', activeTab !== 'role');
       resetTabsCache();
       reloadActiveTab();
     };
@@ -587,7 +772,7 @@
   initSetup();
   setInterval(() => {
     refresh();
-    if (activeTab !== 'cfg') refreshTab();
+    if (activeTab !== 'cfg' && activeTab !== 'role') refreshTab();
   }, 2000);
   setInterval(() => {
     $('clock').textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false });

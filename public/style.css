@@ -106,6 +106,9 @@ html, body { margin: 0; height: 100%; font-family: "Microsoft YaHei", "Segoe UI"
 .cfg-control input:focus, .cfg-control select:focus { outline: none; border-color: #3d8bff; }
 .cfg-control input:disabled { opacity: 0.6; }
 .cfg-control input[type="checkbox"] { flex: none; width: 16px; height: 16px; margin: 0; padding: 0; accent-color: #3d8bff; cursor: pointer; }
+.cfg-role { align-items: stretch; }
+.cfg-control textarea { flex: 1; width: 100%; min-height: 96px; resize: vertical; background: #12161c; color: #d7dbe0; border: 1px solid #333c49; border-radius: 6px; padding: 7px 9px; font-size: 13px; font-family: inherit; line-height: 1.6; }
+.cfg-control textarea:focus { outline: none; border-color: #3d8bff; }
 .cfg-tip { position: relative; flex: none; width: 16px; height: 16px; border-radius: 50%; border: 1px solid rgba(110, 168, 255, 0.5); color: #6ea8ff; font-size: 11px; line-height: 14px; text-align: center; font-weight: 600; cursor: help; user-select: none; }
 .cfg-tip::after { content: attr(data-tip); position: absolute; left: 0; top: calc(100% + 8px); width: max-content; max-width: 260px; white-space: normal; background: #1c2430; color: #d7dbe0; border: 1px solid #3a5a8a; border-radius: 8px; padding: 8px 10px; font-size: 12px; font-weight: 400; line-height: 1.55; text-align: left; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); opacity: 0; visibility: hidden; transform: translateY(-3px); transition: opacity 0.15s ease, transform 0.15s ease; pointer-events: none; z-index: 30; }
 .cfg-grid .cfg-item:nth-child(2n) .cfg-tip::after { left: auto; right: 0; }
@@ -114,6 +117,18 @@ html, body { margin: 0; height: 100%; font-family: "Microsoft YaHei", "Segoe UI"
 .cfg-hint { font-size: 12px; color: #8a93a0; margin: 2px 0 10px; }
 .cfg-actions { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
 .cfg-actions .form-msg { margin-top: 0; }
+
+/* 长期记忆管理 */
+.mem-group { border: 1px solid #2a3038; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; background: #171c23; }
+.mem-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 12px; color: #9aa3af; }
+.mem-head .btn { padding: 4px 10px; font-size: 12px; }
+.mem-key { word-break: break-all; }
+.mem-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.mem-idx { flex: none; width: 22px; text-align: right; font-size: 12px; color: #8a93a0; }
+.mem-text { flex: 1; min-width: 0; background: #12161c; color: #d7dbe0; border: 1px solid #333c49; border-radius: 6px; padding: 6px 8px; font-size: 13px; }
+.mem-text:focus { outline: none; border-color: #3d8bff; }
+.mem-row .btn { padding: 5px 10px; font-size: 12px; }
+.mem-empty { font-size: 12px; color: #8a93a0; }
 @media (max-width: 900px) { .cfg-grid { grid-template-columns: 1fr; } .cfg-grid .cfg-item:nth-child(2n) .cfg-tip::after { left: 0; right: auto; } }
 
 /* 更新日志 */
