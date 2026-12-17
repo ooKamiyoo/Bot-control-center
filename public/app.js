@@ -12,6 +12,7 @@
   let dragId = null;
   let dropTargetId = null;
   let dropBefore = true;
+  let pendingSelectId = null;
 
   const $ = (id) => document.getElementById(id);
   const stateMeta = {
@@ -77,6 +78,14 @@
       $('apiStatus').textContent = '正常';
     } catch {
       $('apiStatus').textContent = '服务不可用';
+    }
+    if (pendingSelectId) {
+      if (robots.find((r) => r.id === pendingSelectId)) {
+        selectedId = pendingSelectId;
+        resetTabsCache();
+        reloadActiveTab();
+      }
+      pendingSelectId = null;
     }
     if (!robots.find((r) => r.id === selectedId)) {
       selectedId = robots[0] ? robots[0].id : null;
@@ -767,6 +776,30 @@
     resetTabsCache();
     refresh();
   };
+
+  // 桌面壳（Electron）：三模式切换入口（浏览器访问时不显示）
+  const desktop = window.tianwangDesktop;
+  if (desktop) {
+    $('sideDesktop').classList.remove('hidden');
+    $('btnFloatMode').onclick = () => desktop.setMode('float');
+    $('btnBackgroundMode').onclick = () => desktop.setMode('background');
+    if (desktop.onSelectRobot) {
+      desktop.onSelectRobot((id) => {
+        if (robots.find((r) => r.id === id)) {
+          if (selectedId !== id) {
+            selectedId = id;
+            resetTabsCache();
+            renderSidebar();
+            renderDetail();
+            reloadActiveTab();
+          }
+        } else {
+          pendingSelectId = id;
+          refresh();
+        }
+      });
+    }
+  }
 
   refresh();
   initSetup();

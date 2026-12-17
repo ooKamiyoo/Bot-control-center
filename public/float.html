@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>天网 · 悬浮监控</title>
+    <link rel="stylesheet" href="/float.css" />
+  </head>
+  <body>
+    <div id="widget" class="state-idle">
+      <svg
+        id="lens"
+        viewBox="0 0 256 256"
+        xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id="plateGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#262e3a" />
+            <stop offset="1" stop-color="#10151c" />
+          </linearGradient>
+          <linearGradient
+            id="bezelGrad"
+            x1="28"
+            y1="28"
+            x2="228"
+            y2="228"
+            gradientUnits="userSpaceOnUse"
+          >
+            <stop offset="0" stop-color="#6c7e94" />
+            <stop offset="1" stop-color="#1e2733" />
+          </linearGradient>
+          <linearGradient
+            id="recessGrad"
+            x1="36"
+            y1="36"
+            x2="220"
+            y2="220"
+            gradientUnits="userSpaceOnUse"
+          >
+            <stop offset="0" stop-color="#0f1620" />
+            <stop offset="1" stop-color="#161f2c" />
+          </linearGradient>
+          <radialGradient
+            id="ledBlue"
+            gradientUnits="userSpaceOnUse"
+            cx="128"
+            cy="128"
+            r="54"
+          >
+            <stop offset="0" stop-color="#ffffff" />
+            <stop offset="0.30" stop-color="#f2faff" />
+            <stop offset="0.48" stop-color="#a9d2ff" />
+            <stop offset="0.68" stop-color="#4f93fa" />
+            <stop offset="0.86" stop-color="#2e72f6" />
+            <stop offset="1" stop-color="#2e72f6" />
+          </radialGradient>
+          <radialGradient
+            id="ledRed"
+            gradientUnits="userSpaceOnUse"
+            cx="128"
+            cy="128"
+            r="54"
+          >
+            <stop offset="0" stop-color="#fff0f0" />
+            <stop offset="0.30" stop-color="#ffb8b8" />
+            <stop offset="0.55" stop-color="#ff5d5d" />
+            <stop offset="0.82" stop-color="#d62f3a" />
+            <stop offset="1" stop-color="#b3202b" />
+          </radialGradient>
+          <radialGradient
+            id="spillBlueGrad"
+            gradientUnits="userSpaceOnUse"
+            cx="128"
+            cy="128"
+            r="78"
+          >
+            <stop offset="0" stop-color="#8cc4ff" stop-opacity="0.75" />
+            <stop offset="0.55" stop-color="#5a9dff" stop-opacity="0.28" />
+            <stop offset="1" stop-color="#5a9dff" stop-opacity="0" />
+          </radialGradient>
+          <radialGradient
+            id="spillRedGrad"
+            gradientUnits="userSpaceOnUse"
+            cx="128"
+            cy="128"
+            r="78"
+          >
+            <stop offset="0" stop-color="#ff7b7b" stop-opacity="0.72" />
+            <stop offset="0.55" stop-color="#ff3d3d" stop-opacity="0.26" />
+            <stop offset="1" stop-color="#ff3d3d" stop-opacity="0" />
+          </radialGradient>
+          <radialGradient
+            id="coreGlow"
+            gradientUnits="userSpaceOnUse"
+            cx="128"
+            cy="128"
+            r="26"
+          >
+            <stop offset="0" stop-color="#ffffff" stop-opacity="0.95" />
+            <stop offset="0.45" stop-color="#eaf6ff" stop-opacity="0.55" />
+            <stop offset="1" stop-color="#bfe1ff" stop-opacity="0" />
+          </radialGradient>
+          <filter id="blurGlow" x="-40%" y="-40%" width="180%" height="180%">
+            <feGaussianBlur stdDeviation="5.5" />
+          </filter>
+        </defs>
+
+        <rect
+          x="0"
+          y="0"
+          width="256"
+          height="256"
+          rx="48"
+          fill="url(#plateGrad)"
+        />
+        <rect
+          x="2.5"
+          y="2.5"
+          width="251"
+          height="251"
+          rx="45.5"
+          fill="none"
+          stroke="rgba(96,122,152,0.43)"
+          stroke-width="2"
+        />
+        <circle cx="128" cy="128" r="104" fill="url(#bezelGrad)" />
+        <circle cx="128" cy="128" r="96" fill="url(#recessGrad)" />
+        <g
+          id="ticks"
+          stroke="rgba(170,200,235,0.35)"
+          stroke-width="1.6"
+          stroke-linecap="round"
+        ></g>
+        <circle
+          cx="128"
+          cy="128"
+          r="94"
+          fill="none"
+          stroke="rgba(70,140,255,0.47)"
+          stroke-width="2"
+        />
+
+        <circle
+          id="rimBlue"
+          cx="128"
+          cy="128"
+          r="94"
+          fill="none"
+          stroke="#cfe6ff"
+          stroke-width="7"
+          filter="url(#blurGlow)"
+        />
+        <circle
+          id="rimRed"
+          cx="128"
+          cy="128"
+          r="94"
+          fill="none"
+          stroke="#ff3d3d"
+          stroke-width="7"
+          filter="url(#blurGlow)"
+        />
+
+        <g id="bladeFills"></g>
+        <g id="bladeShadows"></g>
+        <g id="bladeEdges"></g>
+
+        <circle
+          id="spillBlue"
+          cx="128"
+          cy="128"
+          r="78"
+          fill="url(#spillBlueGrad)"
+        />
+        <circle
+          id="spillRed"
+          cx="128"
+          cy="128"
+          r="78"
+          fill="url(#spillRedGrad)"
+        />
+
+        <polygon id="holeBase" fill="#080d14" />
+        <polygon id="ledBluePoly" fill="url(#ledBlue)" />
+        <polygon id="ledRedPoly" fill="url(#ledRed)" />
+        <ellipse
+          id="ledCore"
+          cx="128"
+          cy="128"
+          rx="19"
+          ry="19"
+          fill="url(#coreGlow)"
+        />
+        <polygon
+          id="holeRim"
+          fill="none"
+          stroke="#c8e6ff"
+          stroke-width="2.2"
+          stroke-linejoin="round"
+        />
+        <ellipse
+          id="spec"
+          cx="122.5"
+          cy="121.5"
+          rx="5.5"
+          ry="4"
+          fill="#ffffff"
+        />
+      </svg>
+
+      <div id="hoverPanel">
+        <div class="f-actions">
+          <button id="fOpenMain" class="f-btn">主界面</button>
+          <button id="fBackground" class="f-btn">后台</button>
+        </div>
+        <ul id="floatList"></ul>
+      </div>
+    </div>
+    <script src="/float.js"></script>
+  </body>
+</html>

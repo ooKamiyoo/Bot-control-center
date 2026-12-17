@@ -1,0 +1,117 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: transparent; font-family: "Microsoft YaHei", "Segoe UI", sans-serif; color: #d7dbe0; font-size: 12px; overflow: hidden; user-select: none; }
+body { padding: 6px; }
+.hidden { display: none !important; }
+
+#widget { position: relative; width: 100%; height: 100%; -webkit-app-region: drag; }
+#lens { width: 100%; height: 100%; display: block; }
+
+/* 光效过渡与呼吸动画 */
+#rimBlue, #rimRed, #spillBlue, #spillRed, #ledBluePoly, #ledRedPoly, #ledCore, #spec {
+  opacity: 0;
+  transition: opacity 0.5s ease, transform 0.6s ease, filter 0.5s ease;
+}
+#ledCore { transform-box: fill-box; transform-origin: center; }
+#spillBlue, #spillRed { transform-origin: 128px 128px; }
+#holeRim { stroke: rgba(60, 95, 140, 0.55); transition: stroke 0.5s ease; }
+
+/* 正常：外环白光微呼吸 + 内光蓝白呼吸 + 光圈微缩张 */
+.state-normal #rimBlue { opacity: 0.5; animation: rimBreath 3.2s ease-in-out infinite; }
+.state-normal #spillBlue { opacity: 0.58; animation: spillBreath 3.2s ease-in-out infinite; animation-delay: -0.7s; }
+.state-normal #ledBluePoly { opacity: 1; }
+.state-normal #ledCore { opacity: 0.78; animation: coreBreath 3.2s ease-in-out infinite; }
+.state-normal #holeRim { stroke: #c8e6ff; }
+.state-normal #spec { opacity: 0.95; }
+
+/* 工作中：光圈大开，内光扩大增亮 */
+.state-working #rimBlue { opacity: 0.58; animation: rimWorking 2.8s ease-in-out infinite; }
+.state-working #spillBlue { opacity: 0.95; transform: scale(1.26); transform-origin: 128px 128px; animation: spillWorking 2.8s ease-in-out infinite; }
+.state-working #ledBluePoly { opacity: 1; filter: brightness(1.15) saturate(1.1); }
+.state-working #ledCore { opacity: 1; transform: scale(2); animation: coreWorking 2.4s ease-in-out infinite; }
+.state-working #holeRim { stroke: #e4f2ff; }
+.state-working #spec { opacity: 1; }
+.state-working #bladeFills, .state-working #bladeEdges { filter: brightness(1.12); }
+
+/* 部分异常：红光呼吸，光圈保持常态 */
+.state-partial-error #rimRed { opacity: 0.55; animation: redBreath 1.9s ease-in-out infinite; }
+.state-partial-error #spillRed { opacity: 0.62; animation: redBreath 1.9s ease-in-out infinite; }
+.state-partial-error #ledRedPoly { opacity: 1; }
+.state-partial-error #ledCore { opacity: 0.8; animation: redCoreBreath 1.9s ease-in-out infinite; }
+.state-partial-error #holeRim { stroke: #ffc0c0; }
+.state-partial-error #spec { opacity: 0.9; }
+
+/* 全部异常：红光常亮，光圈关闭 */
+.state-all-error #rimRed { opacity: 0.85; }
+.state-all-error #spillRed { opacity: 0.5; }
+.state-all-error #ledRedPoly { opacity: 0.85; }
+.state-all-error #ledCore { opacity: 0.25; }
+.state-all-error #holeRim { stroke: #ff9c9c; }
+.state-all-error #spec { opacity: 0.3; }
+.state-all-error #bladeFills, .state-all-error #bladeEdges { filter: brightness(0.82); }
+
+/* 空闲（无机器人 / 全部关闭）：不发光，光圈关闭 */
+.state-idle #holeRim { stroke: rgba(60, 95, 140, 0.5); }
+.state-idle #bladeFills, .state-idle #bladeEdges { filter: brightness(0.82); }
+
+@keyframes rimBreath {
+  0%, 100% { opacity: 0.2; }
+  50% { opacity: 0.68; }
+}
+@keyframes spillBreath {
+  0%, 100% { opacity: 0.32; }
+  50% { opacity: 0.78; }
+}
+@keyframes coreBreath {
+  0%, 100% { opacity: 0.58; transform: scale(0.94); }
+  50% { opacity: 0.95; transform: scale(1.08); }
+}
+@keyframes rimWorking {
+  0%, 100% { opacity: 0.42; }
+  50% { opacity: 0.72; }
+}
+@keyframes spillWorking {
+  0%, 100% { opacity: 0.72; transform: scale(1.22); }
+  50% { opacity: 1; transform: scale(1.34); }
+}
+@keyframes coreWorking {
+  0%, 100% { opacity: 0.82; transform: scale(1.85); }
+  50% { opacity: 1; transform: scale(2.15); }
+}
+@keyframes redBreath {
+  0%, 100% { opacity: 0.18; }
+  50% { opacity: 0.78; }
+}
+@keyframes redCoreBreath {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.9; }
+}
+
+/* 悬浮时显示的列表与操作 */
+#hoverPanel {
+  position: absolute; left: 8px; right: 8px; bottom: 8px; max-height: 64%;
+  display: flex; flex-direction: column; gap: 6px; padding: 8px;
+  border-radius: 14px; background: rgba(12, 16, 23, 0.88);
+  border: 1px solid rgba(100, 150, 220, 0.35); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  opacity: 0; pointer-events: none; transition: opacity 0.18s ease;
+  -webkit-app-region: no-drag;
+}
+#hoverPanel, #hoverPanel * { -webkit-app-region: no-drag; }
+#widget.hover #hoverPanel { opacity: 1; pointer-events: auto; }
+.f-actions { display: flex; justify-content: flex-end; gap: 4px; flex: none; }
+.f-btn { background: #243042; color: #d7dbe0; border: 1px solid #3a4c66; border-radius: 5px; padding: 2px 7px; font-size: 11px; cursor: pointer; }
+.f-btn:hover { background: #2f3f57; }
+#floatList { list-style: none; margin: 0; padding: 0; flex: 1; overflow-y: auto; }
+#floatList::-webkit-scrollbar { width: 5px; }
+#floatList::-webkit-scrollbar-track { background: transparent; }
+#floatList::-webkit-scrollbar-thumb { background: rgba(110, 168, 255, 0.35); border-radius: 999px; }
+.f-item { display: flex; align-items: center; gap: 6px; padding: 4px 5px; border-radius: 6px; cursor: pointer; }
+.f-item:hover { background: #222832; }
+.f-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; }
+.f-dot.green { background: #35c26b; }
+.f-dot.blue { background: #3d8bff; }
+.f-dot.gray { background: #6b7480; }
+.f-dot.yellow { background: #d9a52b; }
+.f-dot.red { background: #e05656; }
+.f-name { flex: 1; min-width: 0; font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.f-state { flex: none; font-size: 10px; color: #9aa3af; }
+.f-empty { color: #8a93a0; padding: 10px 4px; text-align: center; font-size: 11px; }
