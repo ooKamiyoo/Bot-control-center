@@ -149,8 +149,16 @@ const activeTasks = new Map(); // userKey -> { controller, frame, streamId, done
 const STOP_COMMANDS = new Set(['停止', '/stop']);
 const CLEAR_COMMANDS = new Set(['清空记忆', '/clear']);
 const MEMORY_VIEW_COMMANDS = new Set(['查看记忆', '/memory']);
-function parseCommand(text) {
-  const raw = String(text || '').trim();
+function escapeRegExp(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+// 群聊 @机器人 时企微会在消息文本前/后附带 "@机器人名"，先移除再识别指令
+function stripBotMentions(text) {
+  let out = String(text || '');
+  if (botName) out = out.replace(new RegExp(`@${escapeRegExp(botName)}`, 'g'), ' ');
+  return out.trim();
+}
+function matchCommand(raw) {
   const normalized = raw.toLowerCase();
   if (!normalized) return null;
   if (STOP_COMMANDS.has(normalized)) return { cmd: 'stop' };
@@ -161,6 +169,18 @@ function parseCommand(text) {
   const forget = /^\/forget(?:\s+([\s\S]+))?$/i.exec(raw);
   if (forget) return { cmd: 'memory_del', arg: (forget[1] || '').trim() };
   return null;
+}
+function parseCommand(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return null;
+  const stripped = stripBotMentions(raw);
+  const matched = matchCommand(raw) || (stripped && stripped !== raw ? matchCommand(stripped) : null);
+  if (!matched) return null;
+  // 斜杠指令（如 "/forget all@机器人名"）直接命中时，参数里附带的 @机器人 文本一并剔除
+  if (typeof matched.arg === 'string' && stripped !== raw) {
+    matched.arg = stripBotMentions(matched.arg);
+  }
+  return matched;
 }
 
 // 长期记忆作用域说明：群聊仅群共享记忆，私聊仅个人记忆
