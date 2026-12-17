@@ -3,7 +3,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 
 const {
   RUNTIME_FILE,
@@ -36,6 +36,44 @@ function isAlive(pid) {
   } catch {
     return false;
   }
+}
+
+// 枚举某机器人实例实际运行的 node 进程（Windows 按命令行匹配实例入口；其他平台/失败时回退 status.json）
+function findRobotPids(id) {
+  const entry = path.join(robotsDir(), id, 'index.cjs');
+  if (process.platform === 'win32') {
+    try {
+      const psExe = path.join(
+        process.env.SystemRoot || 'C:\\Windows',
+        'System32',
+        'WindowsPowerShell',
+        'v1.0',
+        'powershell.exe'
+      );
+      const script =
+        '$entry = $env:TW_ROBOT_ENTRY; ' +
+        'Get-CimInstance Win32_Process -Filter "Name=\'node.exe\'" | ' +
+        'Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($entry, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 } | ' +
+        'ForEach-Object { $_.ProcessId }';
+      const out = execFileSync(
+        fs.existsSync(psExe) ? psExe : 'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
+        {
+          env: { ...process.env, TW_ROBOT_ENTRY: entry },
+          encoding: 'utf8',
+          timeout: 6000,
+          windowsHide: true,
+        }
+      );
+      const pids = String(out)
+        .split(/\r?\n/)
+        .map((s) => Number(s.trim()))
+        .filter((n) => Number.isInteger(n) && n > 0);
+      return pids;
+    } catch {}
+  }
+  const st = readJson(path.join(robotsDir(), id, 'status.json')) || {};
+  return st.pid && isAlive(st.pid) ? [st.pid] : [];
 }
 function readJson(p) {
   try {
@@ -188,8 +226,14 @@ function startRobot(id) {
   if (!fs.existsSync(path.join(dir, 'index.cjs'))) {
     return { ok: false, error: '机器人目录缺少 index.cjs' };
   }
-  const cur = describeRobot(id);
-  if (cur && cur.alive) return { ok: false, error: '机器人已在运行', pid: cur.pid };
+  const existing = findRobotPids(id);
+  if (existing.length) {
+    return {
+      ok: false,
+      error: '机器人已在运行（PID: ' + existing.join(', ') + '）',
+      pids: existing,
+    };
+  }
   const node = resolveNodeExe();
   if (!node.ok) {
     return {
@@ -210,11 +254,13 @@ function startRobot(id) {
   return { ok: true, pid: child.pid };
 }
 
-function waitDead(pid, timeoutMs) {
+function waitDead(pids, timeoutMs) {
   return new Promise((resolve) => {
+    const list = Array.isArray(pids) ? pids.slice() : [pids];
     const t0 = Date.now();
     const iv = setInterval(() => {
-      if (!isAlive(pid)) {
+      const alive = list.filter(isAlive);
+      if (!alive.length) {
         clearInterval(iv);
         resolve(true);
       } else if (Date.now() - t0 > timeoutMs) {
@@ -226,30 +272,43 @@ function waitDead(pid, timeoutMs) {
 }
 
 async function stopRobot(id) {
-  const dir = path.join(robotsDir(), id);
-  const st = readJson(path.join(dir, 'status.json')) || {};
-  const pid = st.pid;
   setDesired(id, 'stopped');
-  if (!pid || !isAlive(pid)) return { ok: false, error: '机器人未在运行' };
-  try {
-    process.kill(pid);
-  } catch {
+  const pids = findRobotPids(id);
+  if (!pids.length) return { ok: false, error: '机器人未在运行' };
+  for (const pid of pids) {
     try {
-      process.kill(pid, 'SIGKILL');
-    } catch {}
+      process.kill(pid);
+    } catch {
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {}
+    }
   }
-  const dead = await waitDead(pid, 4000);
+  let dead = await waitDead(pids, 4000);
   if (!dead) {
-    try {
-      process.kill(pid, 'SIGKILL');
-    } catch {}
+    for (const pid of pids.filter(isAlive)) {
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {}
+    }
+    dead = await waitDead(pids, 1500);
   }
-  return { ok: true, pid };
+  const leftover = findRobotPids(id);
+  if (leftover.length) {
+    return {
+      ok: false,
+      error: '部分进程未能停止，PID: ' + leftover.join(', '),
+      remaining: leftover,
+    };
+  }
+  return { ok: true, pid: pids[0], pids };
 }
 
 async function restartRobot(id) {
-  const cur = describeRobot(id);
-  if (cur && cur.alive) await stopRobot(id);
+  if (findRobotPids(id).length) {
+    const r = await stopRobot(id);
+    if (!r.ok) return { ok: false, error: '停止失败：' + (r.error || '') };
+  }
   await new Promise((r) => setTimeout(r, 500));
   return startRobot(id);
 }
@@ -258,11 +317,13 @@ async function deleteRobot(id) {
   const dir = path.join(robotsDir(), id);
   const cur = describeRobot(id);
   if (!cur) return { ok: false, error: '机器人不存在: ' + id };
-  if (cur.alive) {
-    await stopRobot(id);
-    await new Promise((r) => setTimeout(r, 300));
-    const after = describeRobot(id);
-    if (after && after.alive) return { ok: false, error: '机器人仍在运行，请稍后重试' };
+  if (cur.alive || findRobotPids(id).length) {
+    const r = await stopRobot(id);
+    if (!r.ok && r.error !== '机器人未在运行') {
+      return { ok: false, error: '停止失败：' + (r.error || '') };
+    }
+    await new Promise((rs) => setTimeout(rs, 300));
+    if (findRobotPids(id).length) return { ok: false, error: '机器人仍在运行，请稍后重试' };
   }
   // 清理运行时期望状态与机器人列表排序残留
   try {
@@ -528,7 +589,10 @@ function wlog(msg) {
   watchdogLog.push(line);
   if (watchdogLog.length > 200) watchdogLog.shift();
 }
+let serverReady = false;
+
 function runWatchdog() {
+  if (!serverReady) return;
   try {
     const rt = loadRuntime();
     for (const id of robotIds()) {
@@ -537,7 +601,8 @@ function runWatchdog() {
       const cur = describeRobot(id);
       if (cur && cur.alive) continue;
       wlog(`auto-start ${id} (desired=running, not alive)`);
-      startRobot(id);
+      const r = startRobot(id);
+      if (!r || !r.ok) wlog(`auto-start ${id} skipped: ${(r && r.error) || 'unknown'}`);
     }
   } catch (e) {
     wlog('error ' + ((e && e.message) || e));
@@ -689,6 +754,10 @@ const server = http.createServer(async (req, res) => {
   } catch (e) {
     sendJson(res, 500, { ok: false, error: (e && e.message) || String(e) });
   }
+});
+
+server.on('listening', () => {
+  serverReady = true;
 });
 
 server.on('error', (e) => {

@@ -592,12 +592,20 @@
 
   async function act(action) {
     if (!selectedId || acting) return;
+    const id = selectedId;
     acting = true;
     renderDetail();
+    let res = null;
     try {
-      await api(`/api/robots/${encodeURIComponent(selectedId)}/${action}`, { method: 'POST' });
-    } catch {}
+      res = await api(`/api/robots/${encodeURIComponent(id)}/${action}`, { method: 'POST' });
+    } catch (e) {
+      res = { ok: false, error: (e && e.message) || '网络错误' };
+    }
     acting = false;
+    if (res && res.ok === false) {
+      const label = action === 'stop' ? '停止' : action === 'start' ? '启动' : '重启';
+      window.alert(`${label}失败：${res.error || '未知错误'}`);
+    }
     setTimeout(refresh, 600);
   }
   $('btnStart').onclick = () => act('start');

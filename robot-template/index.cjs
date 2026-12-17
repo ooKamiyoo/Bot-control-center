@@ -62,6 +62,48 @@ function log(...args) {
   } catch {}
 }
 
+// 单实例锁：同一实例已有存活进程时直接退出，避免重复连接互相踢线与覆盖 status.json
+const LOCK_FILE = path.join(__dirname, 'bridge.lock');
+function acquireSingleInstanceLock() {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const fd = fs.openSync(LOCK_FILE, 'wx');
+      fs.writeSync(fd, String(process.pid));
+      fs.closeSync(fd);
+      return true;
+    } catch (e) {
+      if (!e || e.code !== 'EEXIST') return true; // 锁文件不可写时不阻断运行
+      let prevPid = 0;
+      try {
+        prevPid = Number(String(fs.readFileSync(LOCK_FILE, 'utf8')).trim());
+      } catch {}
+      if (prevPid && prevPid !== process.pid) {
+        let alive = false;
+        try {
+          process.kill(prevPid, 0);
+          alive = true;
+        } catch {}
+        if (alive) return false;
+      }
+      try {
+        fs.unlinkSync(LOCK_FILE);
+      } catch {}
+    }
+  }
+  return true;
+}
+function releaseSingleInstanceLock() {
+  try {
+    const curPid = Number(String(fs.readFileSync(LOCK_FILE, 'utf8')).trim());
+    if (curPid === process.pid) fs.unlinkSync(LOCK_FILE);
+  } catch {}
+}
+if (!acquireSingleInstanceLock()) {
+  log('[lock] another instance is already running, exit');
+  process.exit(0);
+}
+process.on('exit', releaseSingleInstanceLock);
+
 // 状态文件：常驻运行检测用（heartbeat 每 30 秒刷新）
 const status = {
   pid: process.pid,
@@ -81,6 +123,7 @@ function saveStatus() {
     fs.writeFileSync(STATUS_FILE, JSON.stringify(status, null, 2));
   } catch {}
 }
+saveStatus(); // 启动立即写入 pid，避免守护误判未运行而重复拉起
 setInterval(() => {
   status.heartbeat = ts();
   saveStatus();

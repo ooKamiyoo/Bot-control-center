@@ -4,7 +4,8 @@ body { padding: 6px; }
 .hidden { display: none !important; }
 
 #widget { position: relative; width: 100%; height: 100%; -webkit-app-region: drag; }
-#lens { width: 100%; height: 100%; display: block; }
+/* 窗口尺寸保持 220×220 不变，仅将窗内光圈图形缩至 50% 居中显示（四周透明留白） */
+#lens { position: absolute; left: 50%; top: 50%; width: 50%; height: 50%; transform: translate(-50%, -50%); display: block; }
 
 /* 光效过渡与呼吸动画 */
 #rimBlue, #rimRed, #spillBlue, #spillRed, #ledBluePoly, #ledRedPoly, #ledCore, #spec {
