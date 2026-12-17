@@ -779,6 +779,7 @@ log(
   `onlyReply=${cfg.onlyReplyWorkspace === true}`,
   `allowed=${allowedUsers.size}`,
   `workdir=${cfg.qoderWorkdir || ''}`,
+  `addDirs=${(Array.isArray(cfg.qoderAddDirs) ? cfg.qoderAddDirs : []).join(';')}`,
   `docOutput=${DOC_OUTPUT_DIR || ''}`
 );
 if (allowedUsers.size === 0) {

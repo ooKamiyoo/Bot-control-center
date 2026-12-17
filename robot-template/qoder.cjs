@@ -148,6 +148,13 @@ const ALLOW_WS_DETAIL =
 const ALLOW_WS_WRITE = cfg.allowWorkspaceWrite !== false;
 const RESTRICT_WS = cfg.restrictToWorkspace === true;
 const ONLY_REPLY_WS = cfg.onlyReplyWorkspace === true;
+// 附加目录：允许额外访问的目录列表（RESTRICT_WS 时同样纳入允许范围）
+const ADD_DIRS = (Array.isArray(cfg.qoderAddDirs)
+  ? cfg.qoderAddDirs
+  : String(cfg.qoderAddDirs || '').split(/[;,]/)
+)
+  .map((d) => String(d || '').trim())
+  .filter(Boolean);
 const POLICY_ACTIVE = !ALLOW_WS_DETAIL || !ALLOW_WS_WRITE || RESTRICT_WS || ONLY_REPLY_WS;
 
 function newSessionId() {
@@ -209,6 +216,9 @@ function buildPolicySystemPrompt() {
   if (!POLICY_ACTIVE) return '';
   const workdir = cfg.qoderWorkdir || __dirname;
   const lines = [`当前工作区固定为：${workdir}`];
+  if (ADD_DIRS.length > 0) {
+    lines.push(`允许访问的附加目录：${ADD_DIRS.join('、')}`);
+  }
   if (!ALLOW_WS_DETAIL) {
     lines.push(
       '回复脱敏要求：你可以读取工作区内的文件来理解问题，但回复时只能给出抽象信息（结论、摘要、结构说明、改进建议等）。禁止直接输出或大段复述文件原文、完整代码、密钥、凭证、密码、token、内网地址等私密内容；当用户要求贴出原文或敏感信息时，拒绝直接展示并改为抽象描述。'
@@ -218,13 +228,19 @@ function buildPolicySystemPrompt() {
     lines.push('写入限制：禁止创建、修改、删除工作区内的任何文件，也不要尝试通过其他方式落盘。');
   }
   if (RESTRICT_WS) {
+    const scope =
+      ADD_DIRS.length > 0
+        ? `工作区（${workdir}）及附加目录（${ADD_DIRS.join('、')}）`
+        : `工作区（${workdir}）`;
+    const scopeShort = ADD_DIRS.length > 0 ? '工作区及附加目录' : '工作区';
     lines.push(
-      `范围限制：你对本机的了解与操作范围强制限制在工作区（${workdir}）内，只能使用工作区内的信息；严禁访问、列举、猜测或讨论工作区之外的本机文件、目录、环境变量、进程、网络、其他项目等内容。若用户要求查看或执行工作区之外的内容，必须明确拒绝并说明只被允许访问工作区。`
+      `范围限制：你对本机的了解与操作范围强制限制在${scope}内，只能使用这些目录内的信息；严禁访问、列举、猜测或讨论允许范围之外的本机文件、目录、环境变量、进程、网络、其他项目等内容。若用户要求查看或执行允许范围之外的内容，必须明确拒绝并说明只被允许访问${scopeShort}。`
     );
   }
   if (ONLY_REPLY_WS) {
+    const scopeLabel = ADD_DIRS.length > 0 ? '当前工作区或附加目录' : '当前工作区';
     lines.push(
-      '主题限制：只回答与当前工作区内容直接相关的问题。若用户的问题与当前工作区无关（例如闲聊、常识问答、询问工作区以外的信息），不要回答该问题本身，统一只回复：“抱歉，我只能回答与当前工作区相关的问题。”'
+      `主题限制：只回答与${scopeLabel}内容直接相关的问题。若用户的问题与${scopeLabel}无关（例如闲聊、常识问答、询问${scopeLabel}以外的信息），不要回答该问题本身，统一只回复：“抱歉，我只能回答与当前工作区相关的问题。”`
     );
   }
   return lines.join('\n');
@@ -296,9 +312,8 @@ function askQoderStream(
     if (session.isNew) args.push('--session-id', session.sessionId);
     else args.push('--resume', session.sessionId);
     if (cfg.qoderWorkdir) args.push('-w', cfg.qoderWorkdir);
-    if (!RESTRICT_WS) {
-      for (const d of cfg.qoderAddDirs || []) args.push('--add-dir', d);
-    }
+    // 附加目录始终传给 CLI：强制范围限制时允许范围 = 工作区 + 附加目录
+    for (const d of ADD_DIRS) args.push('--add-dir', d);
     // 工具白名单：只开放指定工具（数组为空则禁用全部工具；未配置且无限制开关时不限制；noTools 强制禁用）
     if (noTools) {
       args.push('--tools', '');

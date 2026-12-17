@@ -345,7 +345,7 @@
           <div class="cfg-grid">
             ${field('读取工作区内容', 'cfgAllowDetail', `<input id="cfgAllowDetail" type="checkbox"${c.allowWorkspaceDetail !== false ? ' checked' : ''}>`, '允许回复详细文件内容；不勾选时仅回复抽象信息，不直接暴露文件原文、密钥等私密内容，机器人仍可读取工作区')}
             ${field('写入工作区内容', 'cfgAllowWrite', `<input id="cfgAllowWrite" type="checkbox"${c.allowWorkspaceWrite !== false ? ' checked' : ''}>`, '允许机器人修改工作区文件；关闭后移除 Edit/Write 工具并禁用 Bash')}
-            ${field('强制限制本机了解范围在工作区内', 'cfgRestrictWs', `<input id="cfgRestrictWs" type="checkbox"${c.restrictToWorkspace ? ' checked' : ''}>`, '禁止访问工作区外的本机内容；将忽略附加目录、禁用 Bash 并降级权限模式')}
+            ${field('强制限制本机了解范围在工作区及附加目录内', 'cfgRestrictWs', `<input id="cfgRestrictWs" type="checkbox"${c.restrictToWorkspace ? ' checked' : ''}>`, '禁止访问工作区及附加目录之外的本机内容；禁用 Bash 并降级权限模式')}
             ${field('仅回复工作区相关内容', 'cfgOnlyReplyWs', `<input id="cfgOnlyReplyWs" type="checkbox"${c.onlyReplyWorkspace ? ' checked' : ''}>`, '与工作区无关的问题统一拒绝，不回答原问题')}
           </div>
         </section>
