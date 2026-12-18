@@ -1,11 +1,11 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: transparent; font-family: "Microsoft YaHei", "Segoe UI", sans-serif; color: #d7dbe0; font-size: 12px; overflow: hidden; user-select: none; }
-body { padding: 6px; }
+body { padding: 0; }
 .hidden { display: none !important; }
 
-#widget { position: relative; width: 100%; height: 100%; -webkit-app-region: drag; }
-/* 窗口尺寸保持 220×220 不变，仅将窗内光圈图形缩至 50% 居中显示（四周透明留白） */
-#lens { position: absolute; left: 50%; top: 50%; width: 50%; height: 50%; transform: translate(-50%, -50%); display: block; }
+/* 悬浮图标窗口固定 48×48，整窗可拖拽并充满图标 */
+#widget { position: relative; width: 100%; height: 100%; -webkit-app-region: drag; overflow: hidden; }
+#lens { width: 100%; height: 100%; display: block; }
 
 /* 光效过渡与呼吸动画 */
 #rimBlue, #rimRed, #spillBlue, #spillRed, #ledBluePoly, #ledRedPoly, #ledCore, #spec {
@@ -87,32 +87,3 @@ body { padding: 6px; }
   50% { opacity: 0.9; }
 }
 
-/* 悬浮时显示的列表与操作 */
-#hoverPanel {
-  position: absolute; left: 8px; right: 8px; bottom: 8px; max-height: 64%;
-  display: flex; flex-direction: column; gap: 6px; padding: 8px;
-  border-radius: 14px; background: rgba(12, 16, 23, 0.88);
-  border: 1px solid rgba(100, 150, 220, 0.35); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-  opacity: 0; pointer-events: none; transition: opacity 0.18s ease;
-  -webkit-app-region: no-drag;
-}
-#hoverPanel, #hoverPanel * { -webkit-app-region: no-drag; }
-#widget.hover #hoverPanel { opacity: 1; pointer-events: auto; }
-.f-actions { display: flex; justify-content: flex-end; gap: 4px; flex: none; }
-.f-btn { background: #243042; color: #d7dbe0; border: 1px solid #3a4c66; border-radius: 5px; padding: 2px 7px; font-size: 11px; cursor: pointer; }
-.f-btn:hover { background: #2f3f57; }
-#floatList { list-style: none; margin: 0; padding: 0; flex: 1; overflow-y: auto; }
-#floatList::-webkit-scrollbar { width: 5px; }
-#floatList::-webkit-scrollbar-track { background: transparent; }
-#floatList::-webkit-scrollbar-thumb { background: rgba(110, 168, 255, 0.35); border-radius: 999px; }
-.f-item { display: flex; align-items: center; gap: 6px; padding: 4px 5px; border-radius: 6px; cursor: pointer; }
-.f-item:hover { background: #222832; }
-.f-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; }
-.f-dot.green { background: #35c26b; }
-.f-dot.blue { background: #3d8bff; }
-.f-dot.gray { background: #6b7480; }
-.f-dot.yellow { background: #d9a52b; }
-.f-dot.red { background: #e05656; }
-.f-name { flex: 1; min-width: 0; font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.f-state { flex: none; font-size: 10px; color: #9aa3af; }
-.f-empty { color: #8a93a0; padding: 10px 4px; text-align: center; font-size: 11px; }

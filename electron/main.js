@@ -19,6 +19,10 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const ICON_PATH = path.join(__dirname, 'icon.png');
 const PRELOAD_PATH = path.join(__dirname, 'preload.js');
 const MODES = ['main', 'float', 'background'];
+const FLOAT_ICON_SIZE = 48;
+const FLOAT_PANEL_W = 190;
+const FLOAT_PANEL_H = 140;
+const FLOAT_PANEL_GAP = 8;
 
 // 内嵌启动本地服务（端口被已有服务占用时自动复用）
 try {
@@ -76,68 +80,185 @@ function saveUiState(patch) {
   } catch {}
 }
 
+let floatIconBounds = null; // 悬浮图标（48×48）屏幕位置
+let panelWin = null; // 悬停列表面板窗口（独立窗口，不改变图标窗口尺寸，避免闪烁）
+let panelReady = false;
+let panelVisible = false;
+let panelBounds = null;
+let hoverTimer = null;
+let suppressHover = false;
+
 function defaultFloatBounds() {
   const area = screen.getPrimaryDisplay().workArea;
-  const width = 220;
-  const height = 220;
-  return { width, height, x: area.x + area.width - width - 24, y: area.y + 72 };
+  return {
+    width: FLOAT_ICON_SIZE,
+    height: FLOAT_ICON_SIZE,
+    x: area.x + area.width - FLOAT_ICON_SIZE - 16,
+    y: area.y + 12,
+  };
 }
 
 function clampFloatBounds(b) {
   const visible = screen.getAllDisplays().some((d) => {
     const a = d.workArea;
-    return b.x + 80 > a.x && b.x < a.x + a.width - 40 && b.y + 40 > a.y && b.y < a.y + a.height - 40;
+    return (
+      b.x + FLOAT_ICON_SIZE > a.x + 8 &&
+      b.x < a.x + a.width - 8 &&
+      b.y + FLOAT_ICON_SIZE > a.y + 8 &&
+      b.y < a.y + a.height - 8
+    );
   });
   return visible ? b : defaultFloatBounds();
 }
 
 function loadFloatBounds() {
   const def = defaultFloatBounds();
-  const saved = readUiState().floatBoundsV2;
+  const saved = readUiState().floatBoundsV3;
   if (!saved || typeof saved.x !== 'number' || typeof saved.y !== 'number') return def;
   return clampFloatBounds({
     x: Math.round(saved.x),
     y: Math.round(saved.y),
-    width: Math.max(160, Math.round(saved.width) || def.width),
-    height: Math.max(160, Math.round(saved.height) || def.height),
+    width: FLOAT_ICON_SIZE,
+    height: FLOAT_ICON_SIZE,
   });
 }
 
-function rememberFloatBounds() {
+// 图标窗口位置变化时同步并持久化（防抖）
+function onFloatMoved() {
   if (!floatWin || floatWin.isDestroyed() || !floatWin.isVisible()) return;
+  const b = floatWin.getBounds();
+  floatIconBounds = { x: b.x, y: b.y, width: FLOAT_ICON_SIZE, height: FLOAT_ICON_SIZE };
   clearTimeout(boundsTimer);
   boundsTimer = setTimeout(() => {
-    if (!floatWin || floatWin.isDestroyed()) return;
-    saveUiState({ floatBoundsV2: floatWin.getBounds() });
+    if (floatIconBounds) saveUiState({ floatBoundsV3: floatIconBounds });
   }, 300);
 }
 
-// 悬浮窗悬停检测：拖拽区域会吞掉页面鼠标事件，改由主进程轮询光标位置通知渲染层
-let hoverTimer = null;
-let lastHoverInside = false;
+// 计算悬停面板的屏幕位置：优先图标左侧，空间不足依次切右/下/上并夹紧在工作区内
+function computePanelBounds(icon, panelW, panelH) {
+  const center = {
+    x: Math.round(icon.x + icon.width / 2),
+    y: Math.round(icon.y + icon.height / 2),
+  };
+  const wa = screen.getDisplayNearestPoint(center).workArea;
+  const clampX = (x) => Math.min(Math.max(x, wa.x), Math.max(wa.x, wa.x + wa.width - panelW));
+  const clampY = (y) => Math.min(Math.max(y, wa.y), Math.max(wa.y, wa.y + wa.height - panelH));
+  let x;
+  let y;
+  if (icon.x - FLOAT_PANEL_GAP - panelW >= wa.x) {
+    x = icon.x - FLOAT_PANEL_GAP - panelW;
+    y = clampY(icon.y);
+  } else if (icon.x + icon.width + FLOAT_PANEL_GAP + panelW <= wa.x + wa.width) {
+    x = icon.x + icon.width + FLOAT_PANEL_GAP;
+    y = clampY(icon.y);
+  } else if (icon.y + icon.height + FLOAT_PANEL_GAP + panelH <= wa.y + wa.height) {
+    x = clampX(icon.x + icon.width - panelW);
+    y = icon.y + icon.height + FLOAT_PANEL_GAP;
+  } else {
+    x = clampX(icon.x + icon.width - panelW);
+    y = Math.max(wa.y, icon.y - FLOAT_PANEL_GAP - panelH);
+  }
+  return { x: Math.round(x), y: Math.round(y), width: panelW, height: panelH };
+}
+
+function pointInRect(p, r) {
+  return p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height;
+}
+
+function rectUnion(a, b) {
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  const right = Math.max(a.x + a.width, b.x + b.width);
+  const bottom = Math.max(a.y + a.height, b.y + b.height);
+  return { x, y, width: right - x, height: bottom - y };
+}
+
+function createPanelWindow() {
+  if (panelWin && !panelWin.isDestroyed()) return;
+  panelReady = false;
+  panelWin = new BrowserWindow({
+    width: FLOAT_PANEL_W,
+    height: FLOAT_PANEL_H,
+    title: '天网 · 悬浮列表',
+    icon: ICON_PATH,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    resizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    show: false,
+    webPreferences: { contextIsolation: true, preload: PRELOAD_PATH },
+  });
+  panelWin.loadURL(BASE + '/float-panel.html');
+  panelWin.once('ready-to-show', () => {
+    panelReady = true;
+    if (panelVisible && panelWin && !panelWin.isDestroyed()) panelWin.showInactive();
+  });
+  panelWin.on('close', (e) => {
+    if (!quitting) {
+      e.preventDefault();
+      hideFloatPanel();
+    }
+  });
+}
+
+function showFloatPanel() {
+  if (panelVisible || !floatWin || floatWin.isDestroyed() || !floatWin.isVisible() || !floatIconBounds) {
+    return;
+  }
+  if (!panelWin || panelWin.isDestroyed()) createPanelWindow();
+  panelBounds = computePanelBounds(floatIconBounds, FLOAT_PANEL_W, FLOAT_PANEL_H);
+  panelVisible = true;
+  panelWin.setBounds(panelBounds);
+  if (panelReady && !panelWin.isVisible()) panelWin.showInactive();
+  // 面板尚未加载完成时，由 ready-to-show 事件显示
+}
+
+function hideFloatPanel() {
+  const wasVisible =
+    panelVisible || (panelWin && !panelWin.isDestroyed() && panelWin.isVisible());
+  panelVisible = false;
+  panelBounds = null;
+  if (wasVisible && panelWin && !panelWin.isDestroyed() && panelWin.isVisible()) {
+    panelWin.hide();
+  }
+}
 
 function stopHoverWatch() {
   if (hoverTimer) {
     clearInterval(hoverTimer);
     hoverTimer = null;
   }
-  if (lastHoverInside && floatWin && !floatWin.isDestroyed() && !floatWin.webContents.isDestroyed()) {
-    floatWin.webContents.send('tw:hover', false);
-  }
-  lastHoverInside = false;
+  hideFloatPanel();
+  suppressHover = false;
 }
 
 function startHoverWatch() {
-  stopHoverWatch();
+  if (hoverTimer) {
+    clearInterval(hoverTimer);
+    hoverTimer = null;
+  }
+  suppressHover = false;
+  hideFloatPanel();
   hoverTimer = setInterval(() => {
-    if (!floatWin || floatWin.isDestroyed() || !floatWin.isVisible()) return;
-    const b = floatWin.getBounds();
+    if (!floatWin || floatWin.isDestroyed() || !floatWin.isVisible() || !floatIconBounds) return;
     const p = screen.getCursorScreenPoint();
-    const inside = p.x >= b.x && p.x <= b.x + b.width && p.y >= b.y && p.y <= b.y + b.height;
-    if (inside === lastHoverInside) return;
-    lastHoverInside = inside;
-    if (!floatWin.webContents.isDestroyed()) floatWin.webContents.send('tw:hover', inside);
-  }, 110);
+    const inIcon = pointInRect(p, floatIconBounds);
+    if (!panelVisible) {
+      if (inIcon && !suppressHover) showFloatPanel();
+      else if (!inIcon) suppressHover = false;
+    } else {
+      const active = panelBounds ? rectUnion(floatIconBounds, panelBounds) : floatIconBounds;
+      if (!pointInRect(p, active)) {
+        hideFloatPanel();
+        suppressHover = false;
+      }
+    }
+  }, 80);
 }
 
 const stateLabel = {
@@ -173,13 +294,14 @@ function createWindow() {
 
 function createFloatWindow() {
   const b = loadFloatBounds();
+  floatIconBounds = b;
   floatWin = new BrowserWindow({
     x: b.x,
     y: b.y,
     width: b.width,
     height: b.height,
-    minWidth: 160,
-    minHeight: 160,
+    minWidth: FLOAT_ICON_SIZE,
+    minHeight: FLOAT_ICON_SIZE,
     title: '天网 · 悬浮监控',
     icon: ICON_PATH,
     frame: false,
@@ -188,7 +310,7 @@ function createFloatWindow() {
     hasShadow: false,
     alwaysOnTop: true,
     skipTaskbar: true,
-    resizable: true,
+    resizable: false,
     maximizable: false,
     fullscreenable: false,
     show: false,
@@ -201,8 +323,14 @@ function createFloatWindow() {
       startHoverWatch();
     }
   });
-  floatWin.on('moved', rememberFloatBounds);
-  floatWin.on('resized', rememberFloatBounds);
+  createPanelWindow();
+  floatWin.on('move', () => {
+    // 图标拖动期间收起面板并抑制悬停展开，拖动结束后需移出再移入才展开
+    hideFloatPanel();
+    suppressHover = true;
+    onFloatMoved();
+  });
+  floatWin.on('moved', onFloatMoved);
   floatWin.on('close', (e) => {
     if (!quitting) {
       e.preventDefault();

@@ -1,0 +1,29 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font-family: "Microsoft YaHei", "Segoe UI", sans-serif; color: #d7dbe0; font-size: 12px; user-select: none; }
+body { padding: 0; }
+.hidden { display: none !important; }
+
+#panel {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; gap: 6px; padding: 8px;
+  border-radius: 12px; background: rgba(12, 16, 23, 0.92);
+  border: 1px solid rgba(100, 150, 220, 0.35); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.f-actions { display: flex; justify-content: flex-end; gap: 4px; flex: none; }
+.f-btn { background: #243042; color: #d7dbe0; border: 1px solid #3a4c66; border-radius: 5px; padding: 2px 7px; font-size: 11px; cursor: pointer; }
+.f-btn:hover { background: #2f3f57; }
+#floatList { list-style: none; margin: 0; padding: 0; flex: 1; overflow-y: auto; }
+#floatList::-webkit-scrollbar { width: 5px; }
+#floatList::-webkit-scrollbar-track { background: transparent; }
+#floatList::-webkit-scrollbar-thumb { background: rgba(110, 168, 255, 0.35); border-radius: 999px; }
+.f-item { display: flex; align-items: center; gap: 6px; padding: 4px 5px; border-radius: 6px; cursor: pointer; }
+.f-item:hover { background: #222832; }
+.f-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; }
+.f-dot.green { background: #35c26b; }
+.f-dot.blue { background: #3d8bff; }
+.f-dot.gray { background: #6b7480; }
+.f-dot.yellow { background: #d9a52b; }
+.f-dot.red { background: #e05656; }
+.f-name { flex: 1; min-width: 0; font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.f-state { flex: none; font-size: 10px; color: #9aa3af; }
+.f-empty { color: #8a93a0; padding: 10px 4px; text-align: center; font-size: 11px; }

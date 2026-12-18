@@ -14,5 +14,4 @@ contextBridge.exposeInMainWorld('tianwangDesktop', {
   openRobot: (id) => ipcRenderer.invoke('tw:open-robot', id),
   onModeChange: (cb) => subscribe('tw:mode', cb),
   onSelectRobot: (cb) => subscribe('tw:select-robot', cb),
-  onHover: (cb) => subscribe('tw:hover', cb),
 });

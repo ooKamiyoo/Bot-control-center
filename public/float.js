@@ -1,8 +1,6 @@
 (() => {
-  const desktop = window.tianwangDesktop;
   const $ = (id) => document.getElementById(id);
   const SVG_NS = 'http://www.w3.org/2000/svg';
-  const widget = $('widget');
 
   // ---------- 光圈几何（与 scripts/make-icon.ps1 一致的 7 叶片参数） ----------
   const CX = 128;
@@ -141,6 +139,7 @@
   const STATES = Object.keys(STATE_CFG);
   let stateName = 'idle';
   let curR = STATE_CFG.idle.base;
+  const widget = $('widget');
 
   function setState(next) {
     if (!STATES.includes(next) || next === stateName) return;
@@ -173,67 +172,15 @@
   updateLens(curR);
   requestAnimationFrame(frame);
 
-  // ---------- 数据轮询 ----------
-  const stateMeta = {
-    online: ['在线空闲', 'green'],
-    working: ['工作中', 'blue'],
-    offline: ['已关闭', 'gray'],
-    connecting: ['连接中', 'yellow'],
-    error: ['异常', 'red'],
-  };
-  let robots = [];
-  let listSig = '';
-
-  function renderList() {
-    const sig = JSON.stringify(robots.map((r) => [r.id, r.name, r.state]));
-    if (sig === listSig) return;
-    listSig = sig;
-    const ul = $('floatList');
-    if (!robots.length) {
-      ul.innerHTML = '<li class="f-empty">未发现机器人</li>';
-      return;
-    }
-    ul.innerHTML = robots
-      .map((r) => {
-        const [label, color] = stateMeta[r.state] || [r.state, 'gray'];
-        const name = String(r.name == null ? '' : r.name).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-        return `<li class="f-item" data-id="${String(r.id).replace(/"/g, '')}" title="${name}">
-          <span class="f-dot ${color}"></span><span class="f-name">${name}</span><span class="f-state">${label}</span>
-        </li>`;
-      })
-      .join('');
-  }
-
   async function refresh() {
     if (document.hidden) return;
     try {
       const resp = await fetch('/api/robots');
       const data = await resp.json();
-      robots = data.robots || [];
-      setState(deriveState(robots));
-      renderList();
+      setState(deriveState(data.robots || []));
     } catch {
       /* 服务暂不可用时保持上次状态 */
     }
-  }
-
-  $('floatList').onclick = (e) => {
-    const li = e.target.closest('.f-item');
-    if (li && desktop && desktop.openRobot) desktop.openRobot(li.dataset.id);
-  };
-
-  // 悬浮显示列表与操作按钮（桌面端由主进程轮询光标位置通知，避免拖拽区域吞掉鼠标事件）
-  if (desktop && desktop.onHover) {
-    desktop.onHover((inside) => widget.classList.toggle('hover', !!inside));
-  } else {
-    widget.addEventListener('mouseenter', () => widget.classList.add('hover'));
-    widget.addEventListener('mouseleave', () => widget.classList.remove('hover'));
-  }
-  if (desktop) {
-    $('fOpenMain').onclick = () => desktop.setMode('main');
-    $('fBackground').onclick = () => desktop.setMode('background');
-  } else {
-    document.querySelector('.f-actions').classList.add('hidden');
   }
 
   document.addEventListener('visibilitychange', () => {

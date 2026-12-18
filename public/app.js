@@ -790,7 +790,6 @@
   if (desktop) {
     $('sideDesktop').classList.remove('hidden');
     $('btnFloatMode').onclick = () => desktop.setMode('float');
-    $('btnBackgroundMode').onclick = () => desktop.setMode('background');
     if (desktop.onSelectRobot) {
       desktop.onSelectRobot((id) => {
         if (robots.find((r) => r.id === id)) {
