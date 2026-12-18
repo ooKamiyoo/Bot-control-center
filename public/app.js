@@ -691,20 +691,29 @@
     }
   };
 
-  // 更新日志
-  $('btnChangelog').onclick = async () => {
-    $('changelogBody').textContent = '加载中…';
-    $('modalChangelog').classList.remove('hidden');
+  // 使用指南：右上角版本号；右下角按钮在「使用指南 / 更新日志」两个视图间切换
+  function setGuideView(view) {
+    const showLog = view === 'log';
+    $('guideMain').classList.toggle('hidden', showLog);
+    $('guideLogView').classList.toggle('hidden', !showLog);
+    $('guideTitle').textContent = showLog ? '更新日志' : '使用指南';
+    $('guideToggle').textContent = showLog ? '使用指南' : '更新日志';
+  }
+  async function openGuide() {
+    setGuideView('guide');
+    $('modalGuide').classList.remove('hidden');
     const d = await api('/api/changelog');
     if (d && d.ok) {
-      $('changelogTitle').textContent = `更新日志 · ${d.name} v${d.version}`;
-      $('changelogBody').textContent = d.markdown || '（暂无更新日志）';
-      $('verText').textContent = 'v' + d.version;
+      $('guideVersion').textContent = 'v' + (d.version || '-');
+      $('guideChangelog').textContent = d.markdown || '（暂无更新日志）';
     } else {
-      $('changelogBody').textContent = '加载失败';
+      $('guideChangelog').textContent = '更新日志加载失败';
     }
-  };
-  $('clClose').onclick = () => $('modalChangelog').classList.add('hidden');
+  }
+  $('btnGuide').onclick = openGuide;
+  $('guideToggle').onclick = () =>
+    setGuideView($('guideMain').classList.contains('hidden') ? 'guide' : 'log');
+  $('gClose').onclick = () => $('modalGuide').classList.add('hidden');
 
   // 环境配置向导（Node / Qoder CLI / 机器人目录）
   function applyEnvToForm(status) {
@@ -819,11 +828,11 @@
     }
   }
 
-  // 初始化时获取真实版本号（避免静态占位显示旧版本，点击更新日志后也会同步刷新）
+  // 初始化时预取真实版本号（展示在「使用指南」右上角）
   async function loadVersion() {
     try {
       const d = await api('/api/changelog');
-      if (d && d.ok && d.version) $('verText').textContent = 'v' + d.version;
+      if (d && d.ok && d.version) $('guideVersion').textContent = 'v' + d.version;
     } catch {}
   }
 
