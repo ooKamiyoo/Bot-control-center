@@ -870,6 +870,8 @@
       $('tab-log').classList.toggle('hidden', activeTab !== 'log');
       $('tab-cfg').classList.toggle('hidden', activeTab !== 'cfg');
       $('tab-role').classList.toggle('hidden', activeTab !== 'role');
+      // 日志 Tab：主区改为不滚动，日志框占满剩余高度仅内部滚动
+      $('main').classList.toggle('log-mode', activeTab === 'log');
       resetTabsCache();
       reloadActiveTab();
     };
