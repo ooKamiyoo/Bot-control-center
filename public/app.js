@@ -57,6 +57,28 @@
     if (s < 86400) return Math.round(s / 3600) + ' 小时前';
     return Math.round(s / 86400) + ' 天前';
   }
+  // 进程运行总时长（基于 startedAt，负数归零）
+  function fmtDuration(ms) {
+    const totalSec = Math.max(0, Math.floor((Number.isFinite(ms) ? ms : 0) / 1000));
+    const d = Math.floor(totalSec / 86400);
+    const h = Math.floor((totalSec % 86400) / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    if (d > 0) return `${d} 天 ${h} 小时 ${m} 分`;
+    if (h > 0) return `${h} 小时 ${m} 分 ${s} 秒`;
+    if (m > 0) return `${m} 分 ${s} 秒`;
+    return `${s} 秒`;
+  }
+  function uptimeText(startedAt) {
+    const t = Date.parse(startedAt || '');
+    if (!Number.isFinite(t)) return '已运行 -';
+    return '已运行 ' + fmtDuration(Date.now() - t);
+  }
+  function tickUptimes() {
+    document.querySelectorAll('.ri-uptime[data-start]').forEach((el) => {
+      el.textContent = uptimeText(el.dataset.start);
+    });
+  }
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
@@ -167,9 +189,13 @@
         .map((r) => {
           const [label, color] = stateMeta[r.state] || [r.state, 'gray'];
           const act = r.id === selectedId ? ' active' : '';
+          const uptimeLine = r.startedAt
+            ? `<div class="ri-uptime" data-start="${esc(r.startedAt)}">${esc(uptimeText(r.startedAt))}</div>`
+            : '<div class="ri-uptime">已运行 -</div>';
           return `<li class="robot-item${act}" data-id="${esc(r.id)}" draggable="true">
         <div class="ri-top"><span class="dot ${color}"></span><span class="ri-name">${esc(r.name)}</span></div>
         <div class="ri-sub"><span class="ri-state">${esc(label)}</span><span>${esc(r.model)}</span></div>
+        ${uptimeLine}
       </li>`;
         })
         .join('') ||
@@ -1092,7 +1118,6 @@
     refresh();
     if (activeTab !== 'cfg' && activeTab !== 'role') refreshTab();
   }, 2000);
-  setInterval(() => {
-    $('clock').textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false });
-  }, 1000);
+  // 机器人卡片「已运行」时长每秒本地刷新（服务端每 2 秒返回最新 startedAt 并由 renderSidebar 重建）
+  setInterval(tickUptimes, 1000);
 })();
