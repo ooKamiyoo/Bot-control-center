@@ -1,6 +1,6 @@
 {
   "name": "tianwang",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "private": true,
   "description": "天网 · 企微机器人本地控制终端",
   "main": "electron/main.js",

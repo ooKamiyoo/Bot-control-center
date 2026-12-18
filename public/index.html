@@ -75,7 +75,29 @@
             <button class="tab" data-tab="cfg">系统配置</button>
             <button class="tab" data-tab="role">角色配置</button>
           </div>
-          <div id="tab-conv" class="tab-body"></div>
+          <div id="tab-conv" class="tab-body">
+            <div class="conv-bar">
+              <div class="conv-picker">
+                <input
+                  id="convSearch"
+                  type="text"
+                  placeholder="全部对话来源（输入名称或 ID 模糊筛选）"
+                  autocomplete="off"
+                />
+                <button
+                  id="convClear"
+                  class="conv-clear hidden"
+                  title="清空筛选"
+                  type="button"
+                >
+                  ×
+                </button>
+                <div id="convOptions" class="conv-options hidden"></div>
+              </div>
+              <button id="convAliasBtn" class="link-btn">设置来源名称</button>
+            </div>
+            <div id="convList"></div>
+          </div>
           <div id="tab-log" class="tab-body hidden"></div>
           <div id="tab-cfg" class="tab-body hidden"></div>
           <div id="tab-role" class="tab-body hidden"></div>
@@ -215,8 +237,10 @@
                 删除（删除会清空该实例的配置、对话记录与会话数据，不可恢复）。
               </li>
               <li>
-                对话记录：查看问答全文、轮次与 credits
-                消耗；日志：实时查看桥接运行日志。
+                对话记录：查看问答全文、轮次与 credits 消耗；默认展示最近 24
+                小时，可点底部「加载更早的记录」向前翻页；可按对话来源（私聊用户
+                /
+                群聊）模糊筛选，并可为来源设置显示名称；日志：实时查看桥接运行日志。
               </li>
             </ul>
           </section>
@@ -293,7 +317,7 @@
                 会自动打开，令牌保存在数据目录 .api-token）。
               </li>
               <li>
-                放开写权限或工作区限制前请确认使用范围可信；隐藏或修改配置后将逐项生效于重启后的机器人。
+                放开写权限或工作区限制前请确认使用范围可信；修改配置后需重启机器人逐项生效。
               </li>
             </ul>
           </section>
@@ -307,6 +331,23 @@
           <button id="guideToggle" class="btn">更新日志</button>
           <button id="gClose" class="btn">关闭</button>
         </div>
+      </div>
+    </div>
+    <div id="modalAlias" class="modal hidden">
+      <div class="modal-box alias-box">
+        <h3>设置来源名称</h3>
+        <div id="aliasTarget" class="alias-target"></div>
+        <label
+          >显示名称<input
+            id="aliasInput"
+            maxlength="40"
+            placeholder="留空则清除备注名称"
+        /></label>
+        <div class="modal-actions">
+          <button id="aliasCancel" class="btn">取消</button>
+          <button id="aliasSave" class="btn green">保存</button>
+        </div>
+        <div id="aliasMsg" class="form-msg"></div>
       </div>
     </div>
     <script src="/app.js"></script>

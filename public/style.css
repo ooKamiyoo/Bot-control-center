@@ -71,6 +71,24 @@ html, body { margin: 0; height: 100%; font-family: "Microsoft YaHei", "Segoe UI"
 .conv { background: #1b2028; border: 1px solid #2a3038; border-radius: 8px; padding: 12px 14px; margin-bottom: 10px; }
 .conv-head { margin-bottom: 8px; }
 .conv-meta { font-size: 12px; color: #8a93a0; }
+.conv-src { display: inline-block; margin-left: 8px; padding: 0 7px; border-radius: 4px; font-size: 11px; }
+.conv-src.user { background: #23324a; color: #a9c7ff; }
+.conv-src.group { background: #1e3a2b; color: #7fd6a0; }
+.conv-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.conv-more { display: flex; justify-content: center; padding: 4px 0 14px; }
+.conv-more .btn { padding: 6px 16px; font-size: 12px; }
+.conv-more-end { font-size: 12px; color: #6e7c92; }
+.conv-picker { position: relative; flex: 1; max-width: 420px; }
+.conv-picker input { width: 100%; box-sizing: border-box; background: #12161c; color: #d7dbe0; border: 1px solid #333c49; border-radius: 6px; padding: 6px 26px 6px 9px; font-size: 12px; }
+.conv-clear { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); width: 18px; height: 18px; line-height: 16px; border: none; border-radius: 50%; background: #2a313c; color: #9aa3af; font-size: 12px; cursor: pointer; padding: 0; }
+.conv-clear:hover { background: #3a4350; color: #d7dbe0; }
+.conv-options { position: absolute; top: calc(100% + 4px); left: 0; right: 0; max-height: 220px; overflow-y: auto; background: #161b22; border: 1px solid #333c49; border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); z-index: 30; }
+.conv-option { padding: 7px 10px; font-size: 12px; color: #c3ccd7; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.conv-option:hover { background: #23324a; color: #e6eefc; }
+.conv-option.active { color: #a9c7ff; }
+.conv-option-empty { padding: 8px 10px; font-size: 12px; color: #8a93a0; }
+.alias-box { width: 420px; }
+.alias-target { margin-bottom: 10px; font-size: 12px; line-height: 1.5; color: #9aa3af; word-break: break-all; }
 .conv-quote { margin-bottom: 6px; padding: 6px 10px; background: #161a20; border-left: 3px solid #3a5a8a; border-radius: 4px; font-size: 12px; line-height: 1.5; color: #8a93a0; white-space: pre-wrap; word-break: break-word; }
 .conv-quote-tag { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 4px; background: #23324a; color: #a9c7ff; font-size: 11px; }
 .conv-quote-note { margin-left: 6px; color: #b08a4a; font-size: 11px; }

@@ -623,6 +623,96 @@ function updateRobotMemory(id, body) {
   return { ok: true, note: '记忆已保存，下次对话生效' };
 }
 
+// ---------- 对话来源（按 user:<userid> / group:<chatid> 区分对话用户）汇总与备注 ----------
+const CONTACTS_FILE_NAME = 'contacts.json';
+
+function readConversationRecords(file) {
+  try {
+    return fs
+      .readFileSync(file, 'utf8')
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .map((l) => {
+        try {
+          return JSON.parse(l);
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+function readRobotContacts(id) {
+  const data = readJson(path.join(robotsDir(), id, CONTACTS_FILE_NAME));
+  const out = {};
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
+    for (const [k, v] of Object.entries(data)) {
+      if (!/^(user|group):/.test(k) || typeof v !== 'string') continue;
+      const name = v.trim().slice(0, 40);
+      if (name) out[k] = name;
+    }
+  }
+  return out;
+}
+
+function updateRobotContact(id, body) {
+  const key = String((body && body.key) || '').trim();
+  if (!/^(user|group):[A-Za-z0-9\-_@.]{1,128}$/.test(key)) {
+    return { ok: false, error: '无效的对话来源标识' };
+  }
+  const name = String((body && body.name) || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 40);
+  const contacts = readRobotContacts(id);
+  if (name) contacts[key] = name;
+  else delete contacts[key];
+  if (Object.keys(contacts).length > 500) return { ok: false, error: '备注数量超过上限' };
+  try {
+    fs.writeFileSync(
+      path.join(robotsDir(), id, CONTACTS_FILE_NAME),
+      JSON.stringify(contacts, null, 2)
+    );
+  } catch (e) {
+    return { ok: false, error: (e && e.message) || String(e) };
+  }
+  return { ok: true, contacts };
+}
+
+// 汇总对话来源：条数 / 最近时间 / 名称（优先备注 contacts.json，其次记录里携带的 userName）
+function summarizeConversationUsers(records, contacts) {
+  const map = new Map();
+  for (const r of records) {
+    const key = typeof r.userKey === 'string' ? r.userKey : '';
+    if (!/^(user|group):/.test(key)) continue;
+    let item = map.get(key);
+    if (!item) {
+      item = {
+        key,
+        scope: key.startsWith('group:') ? 'group' : 'user',
+        count: 0,
+        lastAt: null,
+        name: '',
+      };
+      map.set(key, item);
+    }
+    item.count += 1;
+    if (typeof r.ts === 'string' && (!item.lastAt || r.ts > item.lastAt)) item.lastAt = r.ts;
+    const nm = typeof r.userName === 'string' ? r.userName.trim() : '';
+    if (nm) item.name = nm;
+  }
+  for (const item of map.values()) {
+    const alias = contacts[item.key];
+    if (alias) item.name = alias;
+  }
+  return [...map.values()].sort(
+    (a, b) => String(b.lastAt || '').localeCompare(String(a.lastAt || '')) || b.count - a.count
+  );
+}
+
 // ---------- 守护（watchdog） ----------
 const watchdogLog = [];
 function wlog(msg) {
@@ -773,7 +863,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     const m = p.match(
-      /^\/api\/robots\/([^/]+)\/(start|stop|restart|delete|conversations|log|config|memory)$/
+      /^\/api\/robots\/([^/]+)\/(start|stop|restart|delete|conversations|log|config|memory|contacts)$/
     );
     if (m) {
       const id = decodeURIComponent(m[1]);
@@ -797,21 +887,39 @@ const server = http.createServer(async (req, res) => {
           return sendJson(res, 200, updateRobotMemory(id, body));
         }
       }
+      if (action === 'contacts') {
+        if (req.method === 'GET') {
+          return sendJson(res, 200, { ok: true, contacts: readRobotContacts(id) });
+        }
+        if (req.method === 'PUT') {
+          const body = await readBody(req);
+          return sendJson(res, 200, updateRobotContact(id, body));
+        }
+      }
       if (action === 'conversations' && req.method === 'GET') {
         const limit = Math.max(
           1,
           Math.min(200, Math.floor(Number(u.searchParams.get('limit'))) || 50)
         );
-        const conversations = tailLines(path.join(robotsDir(), id, 'conversations.jsonl'), limit)
-          .map((l) => {
-            try {
-              return JSON.parse(l);
-            } catch {
-              return null;
-            }
-          })
-          .filter(Boolean);
-        return sendJson(res, 200, { ok: true, conversations });
+        const filterKey = String(u.searchParams.get('userKey') || '').trim();
+        const since = String(u.searchParams.get('since') || '').trim();
+        const before = String(u.searchParams.get('before') || '').trim();
+        const records = readConversationRecords(path.join(robotsDir(), id, 'conversations.jsonl'));
+        const contacts = readRobotContacts(id);
+        const users = summarizeConversationUsers(records, contacts);
+        const scoped = filterKey ? records.filter((c) => c.userKey === filterKey) : records;
+        let list = scoped;
+        if (before) list = list.filter((c) => typeof c.ts === 'string' && c.ts < before);
+        if (since) list = list.filter((c) => typeof c.ts === 'string' && c.ts >= since);
+        const page = list.slice(-limit);
+        const oldestTs = page.length && typeof page[0].ts === 'string' ? page[0].ts : '';
+        // 是否还有更早的历史记录（不受 since 限制，供前端“加载更早的记录”懒加载）
+        const hasMore = oldestTs
+          ? scoped.some((c) => typeof c.ts === 'string' && c.ts < oldestTs)
+          : before
+            ? scoped.some((c) => typeof c.ts === 'string' && c.ts < before)
+            : scoped.length > 0;
+        return sendJson(res, 200, { ok: true, conversations: page, users, hasMore });
       }
       if (action === 'log' && req.method === 'GET') {
         const lines = Math.max(
@@ -852,6 +960,7 @@ const server = http.createServer(async (req, res) => {
       const ext = path.extname(fp);
       const headers = {
         'Content-Type': MIME[ext] || 'application/octet-stream',
+        'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
         'Referrer-Policy': 'no-referrer',
       };

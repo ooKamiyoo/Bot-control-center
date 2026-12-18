@@ -104,7 +104,8 @@ npm start            # 或双击 start-console.cmd
 | `status.json`                  | 运行状态                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `sessions.json` / `usage.json` | 会话与用量数据                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `memory.json`                  | 长期记忆点存储（按作用域：私聊 `user:<userid>` / 群聊 `group:<chatid>`，开启长期记忆后由桥接层与配置页读写）                                                                                                                                                                                                                                                                                                                                                                 |
-| `conversations.jsonl`          | 对话记录（控制台按行读取展示，带引用时含 `quote` 字段）                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `contacts.json`                | 对话来源备注（`user:<userid>` / `group:<chatid>` → 显示名称，对话记录筛选与卡片标签优先显示备注名）                                                                                                                                                                                                                                                                                                                                                                          |
+| `conversations.jsonl`          | 对话记录（每条带 `userKey` 区分私聊/群聊来源；控制台按行读取展示，带引用时含 `quote` 字段）                                                                                                                                                                                                                                                                                                                                                                                  |
 | `bridge.log`                   | 桥接日志                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `media/quotes/`                | 引用图片 / 文件下载缓存（24 小时自动清理，可随时删除）                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
@@ -112,22 +113,23 @@ npm start            # 或双击 start-console.cmd
 
 本地服务仅监听 `127.0.0.1`。所有 `/api/*` 请求（`/api/ping` 除外）必须携带令牌：页面首次以 `http://127.0.0.1:8765/?token=<令牌>` 打开后换取 `HttpOnly; SameSite=Strict` Cookie（地址栏令牌随即去除）；脚本 / 主进程调用使用 `X-TW-Token: <令牌>` 请求头。服务端同时校验 `Host` / `Origin` 仅允许本机来源，带请求体的写接口要求 `Content-Type: application/json`。
 
-| 方法      | 路径                                     | 说明                                               |
-| --------- | ---------------------------------------- | -------------------------------------------------- |
-| GET       | `/api/ping`                              | 免鉴权探活（仅返回应用标识）                       |
-| GET / PUT | `/api/system/env`                        | 查询 / 更新环境配置（Node、Qoder CLI、机器人目录） |
-| GET       | `/api/robots`                            | 机器人列表与状态                                   |
-| POST      | `/api/robots`                            | 添加机器人（复制模板并生成实例配置）               |
-| GET / PUT | `/api/robots/order`                      | 读取 / 保存侧栏机器人列表显示顺序                  |
-| POST      | `/api/robots/:id/start`                  | 启动机器人                                         |
-| POST      | `/api/robots/:id/stop`                   | 停止机器人                                         |
-| POST      | `/api/robots/:id/restart`                | 重启机器人                                         |
-| GET / PUT | `/api/robots/:id/config`                 | 读取 / 更新机器人配置                              |
-| GET / PUT | `/api/robots/:id/memory`                 | 读取 / 保存长期记忆条目（`memory.json`）           |
-| GET       | `/api/robots/:id/conversations?limit=50` | 对话记录（最大 200 条）                            |
-| GET       | `/api/robots/:id/log?lines=200`          | 实时日志（最大 500 行）                            |
-| GET       | `/api/watchdog`                          | 守护日志                                           |
-| GET       | `/api/changelog`                         | 版本号与更新日志                                   |
+| 方法      | 路径                            | 说明                                                                                                                                            |
+| --------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET       | `/api/ping`                     | 免鉴权探活（仅返回应用标识）                                                                                                                    |
+| GET / PUT | `/api/system/env`               | 查询 / 更新环境配置（Node、Qoder CLI、机器人目录）                                                                                              |
+| GET       | `/api/robots`                   | 机器人列表与状态                                                                                                                                |
+| POST      | `/api/robots`                   | 添加机器人（复制模板并生成实例配置）                                                                                                            |
+| GET / PUT | `/api/robots/order`             | 读取 / 保存侧栏机器人列表显示顺序                                                                                                               |
+| POST      | `/api/robots/:id/start`         | 启动机器人                                                                                                                                      |
+| POST      | `/api/robots/:id/stop`          | 停止机器人                                                                                                                                      |
+| POST      | `/api/robots/:id/restart`       | 重启机器人                                                                                                                                      |
+| GET / PUT | `/api/robots/:id/config`        | 读取 / 更新机器人配置                                                                                                                           |
+| GET / PUT | `/api/robots/:id/memory`        | 读取 / 保存长期记忆条目（`memory.json`）                                                                                                        |
+| GET / PUT | `/api/robots/:id/contacts`      | 读取 / 设置对话来源备注（`contacts.json`）                                                                                                      |
+| GET       | `/api/robots/:id/conversations` | 对话记录（`limit` 默认 50 最大 200；可选 `userKey` 来源过滤 / `since` 起始时间 / `before` 向前翻页游标；响应附带 `users` 来源汇总与 `hasMore`） |
+| GET       | `/api/robots/:id/log?lines=200` | 实时日志（最大 500 行）                                                                                                                         |
+| GET       | `/api/watchdog`                 | 守护日志                                                                                                                                        |
+| GET       | `/api/changelog`                | 版本号与更新日志                                                                                                                                |
 
 ## 打包安装包
 

@@ -5,6 +5,14 @@
   let activeTab = 'conv';
   let acting = false;
   let lastConvKey = '';
+  let convFilterKey = '';
+  let convUsers = [];
+  let convUsersSig = '';
+  let convLoaded = [];
+  let convHasMore = false;
+  let convForRobot = null;
+  let convLoadingOlder = false;
+  const CONV_DAY_MS = 24 * 60 * 60 * 1000;
   let lastLogText = '';
   let envStatus = null;
   let setupForced = false;
@@ -266,35 +274,276 @@
     }
   }
 
+  // 对话来源（私聊 user:<userid> / 群聊 group:<chatid>）：模糊搜索下拉、筛选与备注名称
+  function convUserLabel(key) {
+    const k = String(key || '');
+    if (!/^(user|group):/.test(k)) return '';
+    const scope = k.startsWith('group:') ? '群聊' : '私聊';
+    const u = convUsers.find((x) => x.key === k);
+    if (u && u.name) return `${scope} · ${u.name}`;
+    const id = k.slice(k.indexOf(':') + 1);
+    return `${scope} · …${id.slice(-8)}`;
+  }
+  function renderConvOptions() {
+    const box = $('convOptions');
+    if (!box) return;
+    const kw = String($('convSearch').value || '').trim().toLowerCase();
+    const items = [];
+    if (!kw || '全部对话来源'.includes(kw)) {
+      items.push(
+        `<div class="conv-option${convFilterKey ? '' : ' active'}" data-key="">全部对话来源</div>`
+      );
+    }
+    const matched = convUsers.filter((u) => {
+      if (!kw) return true;
+      const label = convUserLabel(u.key).toLowerCase();
+      const id = u.key.slice(u.key.indexOf(':') + 1).toLowerCase();
+      return label.includes(kw) || id.includes(kw);
+    });
+    for (const u of matched) {
+      items.push(
+        `<div class="conv-option${u.key === convFilterKey ? ' active' : ''}" data-key="${esc(u.key)}">${esc(convUserLabel(u.key))}（${u.count}）</div>`
+      );
+    }
+    box.innerHTML = items.length
+      ? items.join('')
+      : '<div class="conv-option-empty">无匹配来源</div>';
+    box.querySelectorAll('.conv-option').forEach((el) => {
+      el.onmousedown = (e) => {
+        e.preventDefault();
+        pickConvUser(el.dataset.key || '');
+      };
+    });
+  }
+  function updateConvClear() {
+    const btn = $('convClear');
+    if (!btn) return;
+    btn.classList.toggle('hidden', !String($('convSearch').value || '').trim());
+  }
+  function pickConvUser(key) {
+    convFilterKey = key;
+    $('convSearch').value = key ? convUserLabel(key) : '';
+    $('convOptions').classList.add('hidden');
+    updateConvClear();
+    resetConvLoaded();
+    refreshTab();
+  }
+  function syncConvUsers(users) {
+    convUsers = users;
+    const sig = JSON.stringify(users.map((u) => [u.key, u.name, u.count]));
+    if (sig === convUsersSig) return;
+    convUsersSig = sig;
+    if (convFilterKey && !users.some((u) => u.key === convFilterKey)) {
+      convFilterKey = '';
+      $('convSearch').value = '';
+    } else if (convFilterKey) {
+      $('convSearch').value = convUserLabel(convFilterKey);
+    }
+    updateConvClear();
+    if (!$('convOptions').classList.contains('hidden')) renderConvOptions();
+  }
+  $('convSearch').onfocus = () => {
+    renderConvOptions();
+    $('convOptions').classList.remove('hidden');
+  };
+  $('convSearch').oninput = () => {
+    updateConvClear();
+    renderConvOptions();
+    $('convOptions').classList.remove('hidden');
+  };
+  $('convSearch').onblur = () => {
+    $('convOptions').classList.add('hidden');
+    $('convSearch').value = convFilterKey ? convUserLabel(convFilterKey) : '';
+    updateConvClear();
+  };
+  $('convSearch').onkeydown = (e) => {
+    if (e.key === 'Escape') {
+      $('convSearch').value = convFilterKey ? convUserLabel(convFilterKey) : '';
+      $('convOptions').classList.add('hidden');
+      updateConvClear();
+      $('convSearch').blur();
+    } else if (e.key === 'Enter') {
+      const first = $('convOptions').querySelector('.conv-option');
+      if (first) pickConvUser(first.dataset.key || '');
+    }
+  };
+  // 清空筛选按钮：一键回到「全部对话来源」（不触发 blur，避免先恢复旧值）
+  $('convClear').onmousedown = (e) => e.preventDefault();
+  $('convClear').onclick = () => {
+    $('convSearch').value = '';
+    $('convOptions').classList.add('hidden');
+    if (convFilterKey) {
+      convFilterKey = '';
+      resetConvLoaded();
+      refreshTab();
+    }
+    updateConvClear();
+    $('convSearch').blur();
+  };
+  // 来源备注弹窗（Electron 不支持 window.prompt，改用页面内弹窗）
+  let aliasTargetKey = '';
+  function openAliasModal() {
+    if (!convFilterKey) {
+      window.alert('请先在上方输入关键字并选择一个对话来源');
+      return;
+    }
+    aliasTargetKey = convFilterKey;
+    const cur = convUsers.find((u) => u.key === convFilterKey);
+    $('aliasTarget').textContent = `${convUserLabel(convFilterKey)}（${convFilterKey}）`;
+    $('aliasInput').value = (cur && cur.name) || '';
+    $('aliasMsg').textContent = '';
+    $('modalAlias').classList.remove('hidden');
+    setTimeout(() => $('aliasInput').focus(), 0);
+  }
+  async function saveAlias() {
+    if (!selectedId || !aliasTargetKey) return;
+    $('aliasMsg').textContent = '保存中…';
+    const r = await api(`/api/robots/${encodeURIComponent(selectedId)}/contacts`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key: aliasTargetKey, name: $('aliasInput').value.trim() }),
+    });
+    if (!r || !r.ok) {
+      $('aliasMsg').textContent = '保存失败：' + ((r && r.error) || '未知错误');
+      return;
+    }
+    $('modalAlias').classList.add('hidden');
+    convUsersSig = '';
+    lastConvKey = '';
+    refreshTab();
+  }
+  $('convAliasBtn').onclick = openAliasModal;
+  $('aliasCancel').onclick = () => $('modalAlias').classList.add('hidden');
+  $('aliasSave').onclick = saveAlias;
+  $('aliasInput').onkeydown = (e) => {
+    if (e.key === 'Enter') saveAlias();
+    else if (e.key === 'Escape') $('modalAlias').classList.add('hidden');
+  };
+
+  // 对话记录懒加载：默认只加载最近 24 小时，点击按钮按时间游标向前加载更早记录
+  function resetConvLoaded() {
+    convLoaded = [];
+    convHasMore = false;
+    lastConvKey = '';
+  }
+  function convSig() {
+    const first = convLoaded[0];
+    const last = convLoaded[convLoaded.length - 1];
+    return [
+      convFilterKey,
+      convLoaded.length,
+      convHasMore ? 1 : 0,
+      first ? first.ts || '' : '',
+      last ? last.ts || '' : '',
+    ].join('|');
+  }
+  function renderConvList() {
+    const cards = convLoaded
+      .slice()
+      .reverse()
+      .map((c) => {
+        const turnLabel =
+          c.memory === false
+            ? '单轮'
+            : `第${c.turn == null ? '-' : c.turn}/${c.maxTurns || 5}轮`;
+        const meta = c.ok
+          ? `${fmtTime(c.ts)} · ${turnLabel} · ${c.credits != null ? Number(c.credits).toFixed(4) + ' credits · ' : ''}${((c.durationMs || 0) / 1000).toFixed(1)}s`
+          : `${fmtTime(c.ts)} · 失败 · ${((c.durationMs || 0) / 1000).toFixed(1)}s`;
+        const srcLabel = convUserLabel(c.userKey);
+        const srcScope = String(c.userKey || '').startsWith('group:') ? 'group' : 'user';
+        return `<div class="conv">
+          <div class="conv-head"><span class="conv-meta">${esc(meta)}</span>${srcLabel ? `<span class="conv-src ${srcScope}">${esc(srcLabel)}</span>` : ''}</div>
+          ${quoteBlock(c.quote)}
+          <div class="conv-q">${esc(c.question || '')}</div>
+          <div class="conv-a">${esc(c.ok ? c.answer || '' : c.error || '')}</div>
+        </div>`;
+      })
+      .join('');
+    const placeholder = convLoaded.length
+      ? ''
+      : `<div class="placeholder">最近 24 小时暂无对话记录${convHasMore ? '，点击下方按钮加载更早的记录' : ''}</div>`;
+    const footer = convHasMore
+      ? '<div class="conv-more"><button id="convMoreBtn" class="btn">加载更早的记录</button></div>'
+      : convLoaded.length
+        ? '<div class="conv-more conv-more-end">已加载全部记录</div>'
+        : '';
+    $('convList').innerHTML = placeholder + cards + footer;
+    const moreBtn = $('convMoreBtn');
+    if (moreBtn) moreBtn.onclick = loadOlderConv;
+  }
+  async function loadOlderConv() {
+    if (!selectedId || convLoadingOlder) return;
+    convLoadingOlder = true;
+    const btn = $('convMoreBtn');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '加载中…';
+    }
+    const robot = selectedId;
+    try {
+      const params = new URLSearchParams();
+      params.set('limit', '50');
+      const oldest = convLoaded[0];
+      if (oldest && oldest.ts) params.set('before', oldest.ts);
+      if (convFilterKey) params.set('userKey', convFilterKey);
+      const d = await api(
+        `/api/robots/${encodeURIComponent(robot)}/conversations?${params.toString()}`
+      );
+      if (selectedId === robot && convForRobot === robot) {
+        if (Array.isArray(d.conversations) && d.conversations.length) {
+          convLoaded = d.conversations.concat(convLoaded);
+        }
+        convHasMore = !!d.hasMore;
+      }
+    } catch {}
+    convLoadingOlder = false;
+    if (selectedId === robot && convForRobot === robot) {
+      lastConvKey = convSig();
+      renderConvList();
+    }
+  }
+
   // 对话记录 / 日志：内容没变不重建 DOM，日志保留滚动位置（在底部则跟随）
   async function refreshTab() {
     if (!selectedId) return;
     try {
       if (activeTab === 'conv') {
-        const d = await api(`/api/robots/${encodeURIComponent(selectedId)}/conversations?limit=50`);
-        const list = (d.conversations || []).slice().reverse();
-        const key = JSON.stringify(list);
+        if (convForRobot !== selectedId) {
+          convForRobot = selectedId;
+          resetConvLoaded();
+        }
+        const params = new URLSearchParams();
+        let initial = false;
+        if (!convLoaded.length) {
+          // 首次 / 列表为空：默认只展示最近 24 小时
+          initial = true;
+          params.set('limit', '50');
+          params.set('since', new Date(Date.now() - CONV_DAY_MS).toISOString());
+        } else {
+          // 增量轮询：只拉取比当前最新一条更新的记录并追加
+          params.set('limit', '200');
+          params.set('since', convLoaded[convLoaded.length - 1].ts || '');
+        }
+        if (convFilterKey) params.set('userKey', convFilterKey);
+        const d = await api(
+          `/api/robots/${encodeURIComponent(selectedId)}/conversations?${params.toString()}`
+        );
+        if (convForRobot !== selectedId || !d || d.ok === false) return;
+        syncConvUsers(Array.isArray(d.users) ? d.users : []);
+        if (initial) {
+          convLoaded = Array.isArray(d.conversations) ? d.conversations.slice() : [];
+          convHasMore = !!d.hasMore;
+        } else {
+          const newestTs = convLoaded[convLoaded.length - 1].ts || '';
+          const fresh = (Array.isArray(d.conversations) ? d.conversations : []).filter(
+            (r) => typeof r.ts === 'string' && r.ts > newestTs
+          );
+          if (fresh.length) convLoaded = convLoaded.concat(fresh);
+        }
+        const key = convSig();
         if (key === lastConvKey) return;
         lastConvKey = key;
-        $('tab-conv').innerHTML = list.length
-          ? list
-              .map((c) => {
-                const turnLabel =
-                  c.memory === false
-                    ? '单轮'
-                    : `第${c.turn == null ? '-' : c.turn}/${c.maxTurns || 5}轮`;
-                const meta = c.ok
-                  ? `${fmtTime(c.ts)} · ${turnLabel} · ${c.credits != null ? Number(c.credits).toFixed(4) + ' credits · ' : ''}${((c.durationMs || 0) / 1000).toFixed(1)}s`
-                  : `${fmtTime(c.ts)} · 失败 · ${((c.durationMs || 0) / 1000).toFixed(1)}s`;
-                return `<div class="conv">
-                  <div class="conv-head"><span class="conv-meta">${esc(meta)}</span></div>
-                  ${quoteBlock(c.quote)}
-                  <div class="conv-q">${esc(c.question || '')}</div>
-                  <div class="conv-a">${esc(c.ok ? c.answer || '' : c.error || '')}</div>
-                </div>`;
-              })
-              .join('')
-          : '<div class="placeholder">暂无对话记录</div>';
+        renderConvList();
       } else if (activeTab === 'log') {
         const d = await api(`/api/robots/${encodeURIComponent(selectedId)}/log?lines=200`);
         const text = (d.lines || []).join('\n');
