@@ -819,8 +819,17 @@
     }
   }
 
+  // 初始化时获取真实版本号（避免静态占位显示旧版本，点击更新日志后也会同步刷新）
+  async function loadVersion() {
+    try {
+      const d = await api('/api/changelog');
+      if (d && d.ok && d.version) $('verText').textContent = 'v' + d.version;
+    } catch {}
+  }
+
   refresh();
   initSetup();
+  loadVersion();
   setInterval(() => {
     refresh();
     if (activeTab !== 'cfg' && activeTab !== 'role') refreshTab();
