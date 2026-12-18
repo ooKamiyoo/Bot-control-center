@@ -1,5 +1,5 @@
 // 天网 - Electron 壳（主界面 / 桌面悬浮监控 / 最小化后台 三模式 + 系统托盘 + 开机自启）
-const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, screen, dialog } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -31,6 +31,10 @@ try {
   console.error('[electron] start embedded server failed:', e);
 }
 
+// 本地接口令牌：主进程通过 X-TW-Token 调 API；窗口用 ?token= 换取 HttpOnly Cookie
+const { getApiToken } = require('../lib/paths');
+const API_TOKEN = getApiToken();
+
 let win = null;
 let floatWin = null;
 let tray = null;
@@ -41,7 +45,7 @@ let boundsTimer = null;
 
 function api(pathname, method = 'GET') {
   return new Promise((resolve) => {
-    const req = http.request(BASE + pathname, { method, timeout: 2000 }, (res) => {
+    const req = http.request(BASE + pathname, { method, timeout: 2000, headers: { 'X-TW-Token': API_TOKEN } }, (res) => {
       let b = '';
       res.on('data', (d) => (b += d));
       res.on('end', () => {
@@ -59,6 +63,56 @@ function api(pathname, method = 'GET') {
     req.on('error', () => resolve(null));
     req.end();
   });
+}
+
+// 探活：确认端口上运行的是本应用（而非其他占用 8765 的程序）
+function pingServer() {
+  return new Promise((resolve) => {
+    const req = http.request(BASE + '/api/ping', { method: 'GET', timeout: 1500 }, (res) => {
+      let b = '';
+      res.on('data', (d) => (b += d));
+      res.on('end', () => {
+        try {
+          resolve(JSON.parse(b));
+        } catch {
+          resolve(null);
+        }
+      });
+    });
+    req.on('timeout', () => {
+      req.destroy();
+      resolve(null);
+    });
+    req.on('error', () => resolve(null));
+    req.end();
+  });
+}
+async function waitServerReady(timeoutMs = 6000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    const p = await pingServer();
+    if (p && p.app === 'tianwang') return true;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return false;
+}
+
+// 渲染层安全基线：禁止打开新窗口、禁止导航离开本地控制台
+function hardenWindow(w) {
+  if (!w || w.isDestroyed()) return;
+  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  w.webContents.on('will-navigate', (e, url) => {
+    if (!String(url || '').startsWith(BASE)) e.preventDefault();
+  });
+}
+// IPC 调用来源校验：仅接受本机控制台页面
+function isTrustedSender(event) {
+  try {
+    const url = String((event && event.senderFrame && event.senderFrame.url) || '');
+    return url.startsWith(BASE);
+  } catch {
+    return false;
+  }
 }
 
 // ---------- 界面状态（悬浮窗位置尺寸持久化） ----------
@@ -191,9 +245,16 @@ function createPanelWindow() {
     maximizable: false,
     fullscreenable: false,
     show: false,
-    webPreferences: { contextIsolation: true, preload: PRELOAD_PATH },
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      preload: PRELOAD_PATH,
+    },
   });
-  panelWin.loadURL(BASE + '/float-panel.html');
+  hardenWindow(panelWin);
+  panelWin.loadURL(BASE + '/float-panel.html?token=' + encodeURIComponent(API_TOKEN));
   panelWin.once('ready-to-show', () => {
     panelReady = true;
     if (panelVisible && panelWin && !panelWin.isDestroyed()) panelWin.showInactive();
@@ -281,9 +342,16 @@ function createWindow() {
     title: '天网',
     icon: ICON_PATH,
     autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, preload: PRELOAD_PATH },
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      preload: PRELOAD_PATH,
+    },
   });
-  win.loadURL(BASE);
+  hardenWindow(win);
+  win.loadURL(BASE + '/?token=' + encodeURIComponent(API_TOKEN));
   win.on('close', (e) => {
     if (!quitting) {
       e.preventDefault();
@@ -314,9 +382,16 @@ function createFloatWindow() {
     maximizable: false,
     fullscreenable: false,
     show: false,
-    webPreferences: { contextIsolation: true, preload: PRELOAD_PATH },
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      preload: PRELOAD_PATH,
+    },
   });
-  floatWin.loadURL(BASE + '/float.html');
+  hardenWindow(floatWin);
+  floatWin.loadURL(BASE + '/float.html?token=' + encodeURIComponent(API_TOKEN));
   floatWin.once('ready-to-show', () => {
     if (mode === 'float' && floatWin && !floatWin.isDestroyed()) {
       floatWin.show();
@@ -432,9 +507,12 @@ if (!gotLock) {
   });
 
   // 渲染层（主界面 / 悬浮窗）通过 preload 调用
-  ipcMain.handle('tw:get-mode', () => mode);
-  ipcMain.handle('tw:set-mode', (_event, next) => setMode(next));
-  ipcMain.handle('tw:open-robot', (_event, id) => {
+  ipcMain.handle('tw:get-mode', (event) => (isTrustedSender(event) ? mode : null));
+  ipcMain.handle('tw:set-mode', (event, next) =>
+    isTrustedSender(event) ? setMode(next) : mode
+  );
+  ipcMain.handle('tw:open-robot', (event, id) => {
+    if (!isTrustedSender(event)) return false;
     setMode('main');
     if (id && win && !win.isDestroyed()) {
       const send = () => {
@@ -447,7 +525,16 @@ if (!gotLock) {
   });
 
   app.whenReady().then(() => {
-    setTimeout(() => {
+    setTimeout(async () => {
+      const ready = await waitServerReady();
+      if (!ready) {
+        dialog.showErrorBox(
+          '天网启动失败',
+          `本地服务未能就绪：端口 ${PORT} 可能已被其他程序占用，或服务被安全软件拦截。请关闭占用 ${PORT} 端口的程序后重新启动天网。`
+        );
+        app.quit();
+        return;
+      }
       if (!win || win.isDestroyed()) createWindow();
       try {
         tray = new Tray(nativeImage.createFromPath(ICON_PATH));

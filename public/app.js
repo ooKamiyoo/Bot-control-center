@@ -74,6 +74,14 @@
   async function refresh() {
     try {
       const data = await api('/api/robots');
+      if (!data || data.ok === false) {
+        robots = [];
+        $('apiStatus').textContent =
+          data && data.error === 'unauthorized' ? '未授权（请用带令牌地址打开）' : '服务异常';
+        renderSidebar();
+        renderDetail();
+        return;
+      }
       robots = data.robots || [];
       $('apiStatus').textContent = '正常';
     } catch {
@@ -430,7 +438,8 @@
               ${field('工作区', 'cfgWorkdir', `<input id="cfgWorkdir" value="${esc(c.qoderWorkdir)}">`, '机器人执行任务的工作目录')}
               ${field('附加目录', 'cfgAddDirs', `<input id="cfgAddDirs" value="${esc((c.qoderAddDirs || []).join(';'))}">`, '机器人可额外访问的目录，多个路径用分号（;）分隔')}
               ${field('模型', 'cfgModel', `<select id="cfgModel">${modelOpts}</select>`, 'Qoder 回答使用的模型，Auto 为自动选择')}
-              ${field('白名单 userid', 'cfgAllowed', `<input id="cfgAllowed" value="${esc((c.allowedUsers || []).join(','))}">`, '允许使用机器人的企业微信 userid，多个用逗号分隔；留空时不限制（由企微平台使用权限把关），填写后仅名单内成员可用；被拒时日志记录发送者 userid 且机器人回复提示其 userid')}
+              ${field('白名单 userid', 'cfgAllowed', `<input id="cfgAllowed" value="${esc((c.allowedUsers || []).join(','))}">`, '允许使用机器人的企业微信 userid，多个用逗号分隔；仅名单内成员可用。留空且未勾选「允许所有成员使用」时将拒绝所有成员；被拒时日志记录发送者 userid 且机器人回复提示其 userid')}
+              ${field('允许所有成员使用', 'cfgAllowAll', `<input id="cfgAllowAll" type="checkbox"${c.allowAllUsers ? ' checked' : ''}>`, '勾选后不做 userid 白名单限制（由企微平台使用权限把关）；不勾选时仅白名单内的成员可用，白名单留空则全部拒绝')}
               ${field('文档输出目录', 'cfgDocOutDir', `<input id="cfgDocOutDir" value="${esc(c.docOutputDir || '')}">`, '机器人产出的需求文档、测试用例等正式文档自动保存到该目录（由程序代为落盘，无需开放工作区写权限）；留空则关闭文档保存')}
             </div>
           </section>
@@ -465,6 +474,7 @@
         qoderAddDirs: $('cfgAddDirs').value,
         qoderModel: $('cfgModel').value,
         allowedUsers: $('cfgAllowed').value,
+        allowAllUsers: $('cfgAllowAll').checked,
         docOutputDir: $('cfgDocOutDir').value,
         qoderTimeoutMs: Number($('cfgTimeout').value) || undefined,
         qoderIdleTimeoutMs: Number($('cfgIdle').value) || undefined,
@@ -659,6 +669,7 @@
       qoderModel: $('fModel').value,
       qoderPat: $('fPat').value,
       allowedUsers: $('fAllowed').value,
+      allowAllUsers: $('fAllowAll').checked,
     };
     $('mMsg').textContent = '创建中…';
     const r = await api('/api/robots', {

@@ -67,7 +67,7 @@ npm --prefix robot-template install   # 安装机器人模板依赖（@wecom/aib
 # 方式一：桌面版（窗口 + 系统托盘）
 npm run electron     # 或双击 天网.cmd / start-app.cmd
 
-# 方式二：控制台模式（浏览器访问 http://127.0.0.1:8765）
+# 方式二：控制台模式（start-console.cmd 会自动用带令牌的地址打开浏览器）
 npm start            # 或双击 start-console.cmd
 ```
 
@@ -92,27 +92,29 @@ npm start            # 或双击 start-console.cmd
 | -------------------- | ----------------------------------------------------------------------------------- |
 | `config.json`        | 系统配置（`robotsDir` / `nodeExe` / `qoderCliPath` / `templateDir` / `robotOrder`） |
 | `runtime-state.json` | 各机器人期望状态（desired），用于守护与自动拉起                                     |
+| `.api-token`         | 本地接口访问令牌（首次运行随机生成，控制台页面与 API 调用凭此鉴权；勿外泄）         |
 
 开发模式下位于项目根目录；打包模式下位于 `%APPDATA%\天网`。
 
 单个机器人实例目录（如 `robots/<id>/`）：
 
-| 文件                           | 说明                                                                                                                                                                                                                                                                                                                                                                             |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `config.json`                  | 机器人配置（BotID / Secret、工作区、模型、白名单、超时、多轮记忆开关 `memoryEnabled` 与轮次上限 `maxTurns`、记忆有效期 `memoryTTLMinutes`、长期记忆点开关 `longTermMemoryEnabled`、角色配置 `rolePrompt`、工作区限制开关 `allowWorkspaceDetail` / `allowWorkspaceWrite` / `restrictToWorkspace` / `onlyReplyWorkspace`、文档输出目录 `docOutputDir` 等；含凭证，切勿提交到仓库） |
-| `status.json`                  | 运行状态                                                                                                                                                                                                                                                                                                                                                                         |
-| `sessions.json` / `usage.json` | 会话与用量数据                                                                                                                                                                                                                                                                                                                                                                   |
-| `memory.json`                  | 长期记忆点存储（按作用域：私聊 `user:<userid>` / 群聊 `group:<chatid>`，开启长期记忆后由桥接层与配置页读写）                                                                                                                                                                                                                                                                     |
-| `conversations.jsonl`          | 对话记录（控制台按行读取展示，带引用时含 `quote` 字段）                                                                                                                                                                                                                                                                                                                          |
-| `bridge.log`                   | 桥接日志                                                                                                                                                                                                                                                                                                                                                                         |
-| `media/quotes/`                | 引用图片 / 文件下载缓存（24 小时自动清理，可随时删除）                                                                                                                                                                                                                                                                                                                           |
+| 文件                           | 说明                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config.json`                  | 机器人配置（BotID / Secret、工作区、模型、白名单 `allowedUsers` 与显式放行开关 `allowAllUsers`（勾选才放行全部成员，留空且未勾选则全部拒绝）、超时、多轮记忆开关 `memoryEnabled` 与轮次上限 `maxTurns`、记忆有效期 `memoryTTLMinutes`、长期记忆点开关 `longTermMemoryEnabled`、角色配置 `rolePrompt`、工作区限制开关 `allowWorkspaceDetail` / `allowWorkspaceWrite` / `restrictToWorkspace` / `onlyReplyWorkspace`、文档输出目录 `docOutputDir` 等；含凭证，切勿提交到仓库） |
+| `status.json`                  | 运行状态                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `sessions.json` / `usage.json` | 会话与用量数据                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `memory.json`                  | 长期记忆点存储（按作用域：私聊 `user:<userid>` / 群聊 `group:<chatid>`，开启长期记忆后由桥接层与配置页读写）                                                                                                                                                                                                                                                                                                                                                                 |
+| `conversations.jsonl`          | 对话记录（控制台按行读取展示，带引用时含 `quote` 字段）                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `bridge.log`                   | 桥接日志                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `media/quotes/`                | 引用图片 / 文件下载缓存（24 小时自动清理，可随时删除）                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 ## HTTP API
 
-本地服务仅监听 `127.0.0.1`：
+本地服务仅监听 `127.0.0.1`。所有 `/api/*` 请求（`/api/ping` 除外）必须携带令牌：页面首次以 `http://127.0.0.1:8765/?token=<令牌>` 打开后换取 `HttpOnly; SameSite=Strict` Cookie（地址栏令牌随即去除）；脚本 / 主进程调用使用 `X-TW-Token: <令牌>` 请求头。服务端同时校验 `Host` / `Origin` 仅允许本机来源，带请求体的写接口要求 `Content-Type: application/json`。
 
 | 方法      | 路径                                     | 说明                                               |
 | --------- | ---------------------------------------- | -------------------------------------------------- |
+| GET       | `/api/ping`                              | 免鉴权探活（仅返回应用标识）                       |
 | GET / PUT | `/api/system/env`                        | 查询 / 更新环境配置（Node、Qoder CLI、机器人目录） |
 | GET       | `/api/robots`                            | 机器人列表与状态                                   |
 | POST      | `/api/robots`                            | 添加机器人（复制模板并生成实例配置）               |

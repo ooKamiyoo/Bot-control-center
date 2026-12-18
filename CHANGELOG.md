@@ -1,5 +1,28 @@
 # 天网 · 更新日志
 
+## 1.11.0 — 2026-12-18
+
+安全性加固：本地接口令牌鉴权与来源校验、白名单显式开关、新建机器人默认只读受限、Electron 渲染层安全基线。
+
+### 控制终端
+
+- 本地 HTTP 接口新增令牌鉴权：首次启动生成随机令牌并持久化到数据目录 `.api-token`；所有 `/api/*` 请求（免鉴权探活 `/api/ping` 除外）必须持有令牌——页面经 `?token=<令牌>` 打开后换取 `HttpOnly; SameSite=Strict` Cookie（地址栏令牌随即经 302 去除），脚本 / 主进程使用 `X-TW-Token` 请求头；同时校验 `Host`（仅 `127.0.0.1` / `localhost`）与 `Origin`，带请求体的写接口要求 `Content-Type: application/json`，防御恶意网页跨站调用（CSRF）与 DNS 重绑定
+- 新增 `GET /api/ping` 免鉴权探活（仅返回应用标识），Electron 启动时确认端口上运行的是本服务；端口被其他程序占用时弹窗提示并退出，不再加载陌生页面
+- 静态资源改为解码后按相对路径校验（防目录穿越）；`conversations` / `log` 的 `limit` / `lines` 参数增加下限约束（不再接受负数）；接口与静态响应增加 `X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`，HTML 页面增加 CSP 与 `X-Frame-Options: DENY`
+- 白名单改为显式开关 `allowAllUsers`（「允许所有成员使用」）：勾选才不做 userid 限制；不勾选时仅放行 `allowedUsers` 名单，名单留空则拒绝所有成员（fail-closed）；配置页与「添加机器人」表单新增对应复选框
+- 新建机器人默认收敛：`allowWorkspaceWrite` 默认关闭（只读）、`restrictToWorkspace` 默认开启、`qoderPermissionMode` 默认 `accept_edits`（运行时剔除 Bash / Edit / Write 工具）
+- 服务启动日志打印带令牌的首次访问地址；`start-console.cmd` 改为后台拉起服务并自动用带令牌地址打开浏览器；`.gitignore` 忽略 `.api-token`
+
+### 桌面端（Electron）
+
+- 主界面 / 悬浮窗 / 悬停面板显式启用 `contextIsolation` + `sandbox`，关闭 `nodeIntegration`；统一禁止打开新窗口与离开本地控制台的导航；IPC（`tw:get-mode` / `tw:set-mode` / `tw:open-robot`）校验调用来源仅限本机控制台页面
+- 窗口改用 `?token=` 地址加载以换取 HttpOnly Cookie；主进程调用 API 附带 `X-TW-Token`；启动前探活失败（端口被非本应用占用）弹窗提示并退出
+
+### 机器人桥接（随 1.11.0 配套）
+
+- 白名单逻辑改为 `allowAllUsers === true` 时放行全部成员；否则仅放行 `allowedUsers` 名单，名单为空则全部拒绝；未授权提示补充「允许所有成员使用」引导；启动 `[policy]` 日志新增 `allowAll=<true|false>`
+- 模板同步：`robot-template/`、`robots/_template`、现有实例与 `build-resources/template` 统一为同一版本（顺带修复 `robots/_template` 滞后于模板源、缺少单实例锁等修复的问题）
+
 ## 1.10.1 — 2026-12-17
 
 修复机器人停止不彻底、重复进程残留以及手动停止后看似自动重启的问题。

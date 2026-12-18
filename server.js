@@ -3,6 +3,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { spawn, execFileSync } = require('node:child_process');
 
 const {
@@ -17,6 +18,7 @@ const {
   writeSystemConfig,
   ensureDirs,
   fixTemplateDeps,
+  getApiToken,
 } = require('./lib/paths');
 
 const PORT = Number(process.env.CC_PORT) || 8765;
@@ -27,6 +29,41 @@ const robotsDir = () => getRobotsDir();
 const templateDir = () => getTemplateDir();
 
 const ts = () => new Date().toISOString();
+
+// ---------- 本地接口安全（防 CSRF / DNS 重绑定） ----------
+// 所有 /api 请求必须携带令牌（X-TW-Token 头，或页面经 ?token= 换取的 HttpOnly Cookie）；
+// 同时校验 Host / Origin 头，仅接受本机 127.0.0.1 / localhost 来源。
+const API_TOKEN = getApiToken();
+const ALLOWED_HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
+const ALLOWED_ORIGINS = new Set([`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`]);
+const CSP_HTML =
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+  "img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+
+function tokenEquals(a, b) {
+  const sa = String(a == null ? '' : a);
+  const sb = String(b == null ? '' : b);
+  if (!sa || sa.length !== sb.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(sa), Buffer.from(sb));
+  } catch {
+    return false;
+  }
+}
+function parseCookies(header) {
+  const out = {};
+  for (const part of String(header || '').split(';')) {
+    const idx = part.indexOf('=');
+    if (idx < 0) continue;
+    out[part.slice(0, idx).trim()] = part.slice(idx + 1).trim();
+  }
+  return out;
+}
+function hasApiAuth(req) {
+  if (tokenEquals(req.headers['x-tw-token'], API_TOKEN)) return true;
+  const cookies = parseCookies(req.headers.cookie);
+  return tokenEquals(cookies.tw_token, API_TOKEN);
+}
 
 function isAlive(pid) {
   if (!pid) return false;
@@ -394,14 +431,16 @@ function createRobot(body) {
     secret,
     qoderPat: String(body.qoderPat || '').trim() || existing.qoderPat || '',
     allowedUsers: bodyAllowedUsers,
+    // 白名单留空不再默认放行：需显式勾选「允许所有成员使用」才不限制（以企微平台使用权限为准）
+    allowAllUsers: body.allowAllUsers === true,
     qoderWorkdir:
       String(body.qoderWorkdir || '').trim() || existing.qoderWorkdir || sys.defaultWorkdir || '',
     qoderAddDirs:
       splitList(body.qoderAddDirs) ||
       existing.qoderAddDirs ||
       (Array.isArray(sys.defaultAddDirs) ? sys.defaultAddDirs : []),
-    qoderTools: existing.qoderTools || ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash'],
-    qoderPermissionMode: existing.qoderPermissionMode || 'bypass_permissions',
+    qoderTools: ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash'],
+    qoderPermissionMode: 'accept_edits',
     qoderTimeoutMs: 300000,
     qoderIdleTimeoutMs: 60000,
     memoryEnabled: true,
@@ -410,9 +449,10 @@ function createRobot(body) {
     memoryTTLMinutes: 0,
     docOutputDir: '',
     rolePrompt: '',
+    // 安全默认：新建机器人默认只读 + 强制限制在工作区范围内，管理员可在配置页显式放开
     allowWorkspaceDetail: true,
-    allowWorkspaceWrite: true,
-    restrictToWorkspace: false,
+    allowWorkspaceWrite: false,
+    restrictToWorkspace: true,
     onlyReplyWorkspace: false,
   };
   const node = resolveNodeExe();
@@ -463,6 +503,7 @@ function getRobotConfig(id) {
       restrictToWorkspace: cfg.restrictToWorkspace === true,
       onlyReplyWorkspace: cfg.onlyReplyWorkspace === true,
       allowedUsers: cfg.allowedUsers || [],
+      allowAllUsers: cfg.allowAllUsers === true,
       qoderTools: cfg.qoderTools || [],
       qoderPermissionMode: cfg.qoderPermissionMode || '',
     },
@@ -480,6 +521,7 @@ function updateRobotConfig(id, body) {
   if (addDirs) cfg.qoderAddDirs = addDirs;
   const allowed = splitList(body.allowedUsers);
   if (allowed) cfg.allowedUsers = allowed;
+  if (body.allowAllUsers != null) cfg.allowAllUsers = !!body.allowAllUsers;
   if (body.qoderTimeoutMs != null && Number(body.qoderTimeoutMs) > 0) {
     cfg.qoderTimeoutMs = Number(body.qoderTimeoutMs);
   }
@@ -634,6 +676,8 @@ function sendJson(res, code, obj) {
   res.writeHead(code, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
   });
   res.end(JSON.stringify(obj));
 }
@@ -642,6 +686,45 @@ const server = http.createServer(async (req, res) => {
   try {
     const u = new URL(req.url, 'http://' + HOST);
     const p = u.pathname;
+
+    // Host / Origin 校验：拒绝非本机来源（含 DNS 重绑定域名）
+    const host = String(req.headers.host || '').toLowerCase();
+    if (!ALLOWED_HOSTS.has(host)) {
+      return sendJson(res, 403, { ok: false, error: 'forbidden host' });
+    }
+    const origin = String(req.headers.origin || '').toLowerCase();
+    if (origin && !ALLOWED_ORIGINS.has(origin)) {
+      return sendJson(res, 403, { ok: false, error: 'forbidden origin' });
+    }
+    // 页面首次携带 ?token= 打开：下发 HttpOnly + SameSite=Strict Cookie 并重定向去掉地址栏令牌
+    if (req.method === 'GET' && !p.startsWith('/api/')) {
+      const qt = u.searchParams.get('token');
+      if (qt && tokenEquals(qt, API_TOKEN)) {
+        res.writeHead(302, {
+          'Set-Cookie': `tw_token=${API_TOKEN}; HttpOnly; SameSite=Strict; Path=/`,
+          Location: p || '/',
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        return res.end();
+      }
+    }
+    // 免鉴权探活（仅返回应用标识，供 Electron 启动时确认端口上运行的是本服务）
+    if (p === '/api/ping' && req.method === 'GET') {
+      return sendJson(res, 200, { ok: true, app: 'tianwang' });
+    }
+    if (p.startsWith('/api/') && !hasApiAuth(req)) {
+      return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+    }
+    // 带请求体的写接口必须为 application/json（跨站简单表单无法伪造）
+    if (p.startsWith('/api/') && (req.method === 'POST' || req.method === 'PUT')) {
+      const hasBody =
+        Number(req.headers['content-length'] || 0) > 0 || !!req.headers['transfer-encoding'];
+      const ct = String(req.headers['content-type'] || '').toLowerCase();
+      if (hasBody && !ct.includes('application/json')) {
+        return sendJson(res, 415, { ok: false, error: 'Content-Type 必须为 application/json' });
+      }
+    }
 
     if (p === '/api/system/env') {
       if (req.method === 'GET') return sendJson(res, 200, { ok: true, ...getEnvStatus() });
@@ -715,7 +798,10 @@ const server = http.createServer(async (req, res) => {
         }
       }
       if (action === 'conversations' && req.method === 'GET') {
-        const limit = Math.min(200, Number(u.searchParams.get('limit')) || 50);
+        const limit = Math.max(
+          1,
+          Math.min(200, Math.floor(Number(u.searchParams.get('limit'))) || 50)
+        );
         const conversations = tailLines(path.join(robotsDir(), id, 'conversations.jsonl'), limit)
           .map((l) => {
             try {
@@ -728,7 +814,10 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, conversations });
       }
       if (action === 'log' && req.method === 'GET') {
-        const lines = Math.min(500, Number(u.searchParams.get('lines')) || 200);
+        const lines = Math.max(
+          1,
+          Math.min(500, Math.floor(Number(u.searchParams.get('lines'))) || 200)
+        );
         return sendJson(res, 200, {
           ok: true,
           lines: tailLines(path.join(robotsDir(), id, 'bridge.log'), lines),
@@ -739,16 +828,38 @@ const server = http.createServer(async (req, res) => {
 
     if (p.startsWith('/api/')) return sendJson(res, 404, { ok: false, error: 'not found' });
 
-    // 静态资源
-    const fp = path.join(PUBLIC_DIR, p === '/' ? 'index.html' : p.replace(/^\/+/, ''));
-    if (!fp.startsWith(PUBLIC_DIR)) return sendJson(res, 403, { ok: false, error: 'forbidden' });
+    // 静态资源（解码后按相对路径校验，防目录穿越）
+    let rel;
+    try {
+      rel = decodeURIComponent(p === '/' ? 'index.html' : p.replace(/^\/+/, ''));
+    } catch {
+      return sendJson(res, 400, { ok: false, error: 'bad path' });
+    }
+    const fp = path.resolve(PUBLIC_DIR, rel);
+    const off = path.relative(PUBLIC_DIR, fp);
+    if (!off || off.startsWith('..') || path.isAbsolute(off)) {
+      return sendJson(res, 403, { ok: false, error: 'forbidden' });
+    }
     fs.readFile(fp, (err, data) => {
       if (err) {
-        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.writeHead(404, {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'X-Content-Type-Options': 'nosniff',
+        });
         res.end('not found');
         return;
       }
-      res.writeHead(200, { 'Content-Type': MIME[path.extname(fp)] || 'application/octet-stream' });
+      const ext = path.extname(fp);
+      const headers = {
+        'Content-Type': MIME[ext] || 'application/octet-stream',
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'no-referrer',
+      };
+      if (ext === '.html') {
+        headers['Content-Security-Policy'] = CSP_HTML;
+        headers['X-Frame-Options'] = 'DENY';
+      }
+      res.writeHead(200, headers);
       res.end(data);
     });
   } catch (e) {
@@ -776,4 +887,7 @@ try {
 
 server.listen(PORT, HOST, () => {
   console.log(`[control-center] http://${HOST}:${PORT}  (robots dir: ${robotsDir()})`);
+  console.log(
+    `[control-center] 浏览器首次访问请使用带令牌地址：http://${HOST}:${PORT}/?token=${API_TOKEN}`
+  );
 });

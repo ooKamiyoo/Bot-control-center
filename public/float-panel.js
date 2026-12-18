@@ -29,7 +29,7 @@
         const [label, color] = stateMeta[r.state] || [r.state, 'gray'];
         const name = esc(r.name);
         return `<li class="f-item" data-id="${esc(r.id)}" title="${name}">
-          <span class="f-dot ${color}"></span><span class="f-name">${name}</span><span class="f-state">${label}</span>
+          <span class="f-dot ${color}"></span><span class="f-name">${name}</span><span class="f-state">${esc(label)}</span>
         </li>`;
       })
       .join('');

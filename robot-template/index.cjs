@@ -30,18 +30,21 @@ const {
 const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8'));
 const ts = () => new Date().toISOString();
 
-// 发送者白名单（企微 userid）；为空时不限制（以企微平台使用权限为准），有值时仅放行名单内 userid
+// 白名单策略：勾选「允许所有成员使用」(allowAllUsers) 时不做 userid 限制（以企微平台使用权限为准）；
+// 未勾选时仅放行 allowedUsers 名单内的 userid，名单为空则拒绝所有成员（fail-closed）
+const allowAllUsers = cfg.allowAllUsers === true;
 const allowedUsers = new Set(
   (cfg.allowedUsers || []).map((s) => String(s).trim()).filter(Boolean)
 );
 function isAllowedUser(userid) {
-  return allowedUsers.size === 0 || allowedUsers.has(String(userid || ''));
+  if (allowAllUsers) return true;
+  return allowedUsers.has(String(userid || ''));
 }
 // 未授权发送者提示文案：带上其 userid，便于发给管理员加入白名单
 function unauthorizedNotice(userid) {
   return (
     '⛔ 你暂无使用权限（尚未加入机器人白名单）。\n' +
-    '请联系管理员将你的企业微信 userid 加入机器人配置的白名单后重启机器人：\n' +
+    '请联系管理员将你的企业微信 userid 加入机器人配置的白名单后重启机器人（或在控制中心勾选「允许所有成员使用」）：\n' +
     (userid || '(未获取到 userid)')
   );
 }
@@ -946,6 +949,7 @@ log(
   `write=${cfg.allowWorkspaceWrite !== false}`,
   `restrict=${cfg.restrictToWorkspace === true}`,
   `onlyReply=${cfg.onlyReplyWorkspace === true}`,
+  `allowAll=${allowAllUsers}`,
   `allowed=${allowedUsers.size}`,
   `workdir=${cfg.qoderWorkdir || ''}`,
   `addDirs=${(Array.isArray(cfg.qoderAddDirs) ? cfg.qoderAddDirs : []).join(';')}`,
@@ -953,8 +957,10 @@ log(
   `longMemory=${LONG_MEMORY_ENABLED}`,
   `role=${ROLE_CONFIGURED ? 'set' : 'none'}`
 );
-if (allowedUsers.size === 0) {
-  log('[policy] 白名单 allowedUsers 为空：不做白名单限制（以企微平台使用权限为准）');
+if (allowAllUsers) {
+  log('[policy] 已开启「允许所有成员使用」：不做 userid 白名单限制（以企微平台使用权限为准）');
+} else if (allowedUsers.size === 0) {
+  log('[policy] 白名单为空且未开启「允许所有成员使用」：所有消息将被拒绝（请在控制中心填写白名单或勾选放行全部成员）');
 } else {
   log(`[policy] 白名单 allowedUsers 生效：仅放行 ${allowedUsers.size} 个 userid`);
 }
